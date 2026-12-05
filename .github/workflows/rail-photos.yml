@@ -1,0 +1,33 @@
+name: Rail photos (the pieces' photos, to cut out)
+
+# Run by hand (Actions → Run workflow): takes each piece's first photo of each colour (three colours at most)
+# from the live shop and puts them under Releases ("rail-photos"). The homepage's rail is cut out of these
+# (scripts/rail/), so run it again when new pieces should hang on the rail.
+on:
+  workflow_dispatch:
+
+jobs:
+  photos:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the photos
+        run: |
+          mkdir -p rail-photos && cd rail-photos
+          curl -fsS https://kanaanshop.com/api/products -o catalog.json
+          jq -r '.products[] | select(.active != false) | . as $p
+                 | ([.images[]? | select(.url != null)] | group_by(.color) | map(.[0]) | sort_by(.url) | .[0:3] | .[])
+                 | "\($p.id)\t\(.color // "x")\t\(.url)"' catalog.json > list.tsv
+          wc -l list.tsv
+          while IFS=$'\t' read -r id color url; do
+            curl -fsS --retry 2 "https://kanaanshop.com$url" -o "${id}__${color}.jpg" || echo "missed $id $color"
+          done < list.tsv
+          du -sh .
+      - name: Put them under Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar czf rail-photos.tgz rail-photos
+          gh release create rail-photos rail-photos.tgz --repo "$GITHUB_REPOSITORY" --prerelease --title "Rail photos" --notes "The pieces' photos the homepage rail is cut out of." \
+            || gh release upload rail-photos rail-photos.tgz --repo "$GITHUB_REPOSITORY" --clobber

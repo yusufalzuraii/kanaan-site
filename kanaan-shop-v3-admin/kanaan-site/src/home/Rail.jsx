@@ -25,6 +25,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { swatchBackground, colorLabel } from "../palette.js";
+import { detectTier } from "../store3d/tier.js";
 
 const MAX_PIECES = 14;
 const MIN_PIECES = 5;
@@ -46,7 +47,7 @@ const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 
 /* how wide a piece hangs, from the screen */
 function useGarmentWidth() {
-  const calc = () => (typeof window === "undefined" ? 220 : clamp(Math.round(window.innerWidth * 0.5), 176, window.innerWidth >= 1024 ? 310 : 268));
+  const calc = () => (typeof window === "undefined" ? 220 : clamp(Math.round(window.innerWidth * 0.47), 168, window.innerWidth >= 1024 ? 300 : 260));
   const [g, setG] = useState(calc);
   useEffect(() => {
     const on = () => setG(calc());
@@ -96,7 +97,15 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
   const els = useRef([]);
   const G = useGarmentWidth();
   const still = useMemo(reduced, []);
-  const SLOT = still ? G : Math.round(G * 0.56); // a still rail is a plain row: one piece per step
+  // real 3D where the device draws it well (the same test as the shop walk); else the flat rail below
+  const [glOff, setGlOff] = useState(false);
+  const wantGL = useMemo(() => { if (still) return false; const t = detectTier(); return t === "high" || t === "mid"; }, [still]);
+  const useGL = wantGL && !glOff;
+  const [glOn, setGlOn] = useState(false);
+  const glRef = useRef(null);
+  const canvasRef = useRef(null);
+  // a still rail is a plain row (one piece per step); in 3D the pieces hang evenly, clear of each other
+  const SLOT = still ? G : useGL ? Math.round(G * 0.8) : Math.round(G * 0.56);
 
   // the cut-outs' list is fetched only when the rail is about to come on screen
   useEffect(() => {
@@ -139,12 +148,19 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
     const s = sim.current; const sc = scRef.current;
     s.raf = 0;
     if (!sc) return;
-    const dt = clamp((t - (s.lastT || t)) / 1000, 0.001, 0.034);
+    const dt = clamp((t - (s.lastT || t)) / 1000, 0.001, glRef.current ? 0.1 : 0.034);
     s.lastT = t;
     const x = sc.scrollLeft;
     const vNow = (x - s.lastX) / dt;
     s.lastX = x;
     s.v += (vNow - s.v) * 0.35;
+    if (glRef.current) {
+      // the 3D rail draws itself; it is never quite still (the air), so it runs while it is on screen
+      const m = glRef.current.frame(t, dt, x, s.v, s.px || 0, s.py || 0);
+      if (m >= 0 && m !== s.mid) { s.mid = m; setMid(m); }
+      if (s.visible) s.raf = requestAnimationFrame(frame); else s.lastT = 0;
+      return;
+    }
     const cw = sc.clientWidth;
     const centre = x + cw / 2;
     const first = (cw - SLOT) / 2 + SLOT / 2;
@@ -223,6 +239,7 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
     const pre = new Image();
     pre.src = "/rail/" + cut.file;
     const swap = () => setPicked((m) => ({ ...m, [piece.p.id]: cut.color }));
+    if (glRef.current) { glRef.current.spin(i, cut); swap(); return; }
     if (!body || still || typeof body.animate !== "function") { swap(); return; }
     const out = body.animate([{ transform: "rotateY(0deg)" }, { transform: "rotateY(88deg)" }], { duration: 190, easing: "cubic-bezier(.5,0,.9,.5)", fill: "forwards" });
     out.finished.then(() => (pre.decode ? pre.decode().catch(() => {}) : null)).then(() => {
@@ -235,6 +252,32 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
     }, swap);
   }, [still, kick]);
 
+  /* the 3D rail: fetched when the rail is about to show, rebuilt when the pieces, the size or day/night change */
+  const [theme, setTheme] = useState(() => (typeof document !== "undefined" && document.querySelector('[data-theme="dark"]') ? "dark" : "light"));
+  useEffect(() => {
+    const root = document.querySelector("[data-theme]");
+    if (!root || typeof MutationObserver === "undefined") return undefined;
+    const mo = new MutationObserver(() => setTheme(root.getAttribute("data-theme") === "dark" ? "dark" : "light"));
+    mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []);
+  const pickedRef = useRef(picked); pickedRef.current = picked;
+  useEffect(() => {
+    if (!show || !useGL) return undefined;
+    let gone = false, gl = null, ro = null;
+    const fonts = document.fonts && document.fonts.load ? document.fonts.load("700 54px 'Space Grotesk'").catch(() => {}) : Promise.resolve();
+    Promise.all([import("./RailGL.js"), fonts]).then(([mod]) => {
+      if (gone || !canvasRef.current) return;
+      gl = mod.createRailGL({ canvas: canvasRef.current, dark: theme === "dark" });
+      const size = () => { const r = canvasRef.current.parentElement.getBoundingClientRect(); gl.resize(Math.round(r.width), Math.round(r.height)); };
+      size();
+      gl.setPieces(pieces.map((piece) => ({ piece, cut: piece.cuts.find((c) => c.color === pickedRef.current[piece.p.id]) || piece.cuts[0] })), G, SLOT, (piece) => ({ text: money(effectivePrice(piece.p)), sale: isOnSale(piece.p) }));
+      if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(size); ro.observe(canvasRef.current.parentElement); }
+      glRef.current = gl; setGlOn(true); kick();
+    }).catch(() => { if (!gone) setGlOff(true); });
+    return () => { gone = true; if (ro) ro.disconnect(); if (glRef.current === gl) glRef.current = null; if (gl) gl.dispose(); setGlOn(false); };
+  }, [show, useGL, pieces, G, SLOT, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!show) return <div ref={secRef} />;
 
   const cur = pieces[clamp(mid, 0, n - 1)];
@@ -242,7 +285,7 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
   const HBOX = Math.round(G * 1.3);
 
   return (
-    <section ref={secRef} className={"rail-sec lab-section" + (still ? " is-still" : "")} aria-labelledby="rail-title" data-testid="rail">
+    <section ref={secRef} className={"rail-sec lab-section" + (still ? " is-still" : "") + (glOn ? " has-gl" : "")} data-rail={glOn ? "3d" : still ? "still" : "flat"} aria-labelledby="rail-title" data-testid="rail">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lab-head">
         <h2 id="rail-title" className="lab-h2">On the rail</h2>
         <p className="rail-how">Flick through it, like in the shop</p>
@@ -251,6 +294,7 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
         <span className="rail-light" aria-hidden="true" />
         <span className="rail-bar" aria-hidden="true" />
         <span className="rail-bracket is-a" aria-hidden="true" /><span className="rail-bracket is-b" aria-hidden="true" />
+        {useGL ? <canvas ref={canvasRef} className="rail-gl" aria-hidden="true" /> : null}
         <ul ref={scRef} className="rail-scroll" aria-label="Pieces on the rail">
           {pieces.map((piece, i) => {
             const cut = piece.cuts.find((c) => c.color === picked[piece.p.id]) || piece.cuts[0];
@@ -281,16 +325,13 @@ export default function Rail({ products, openProduct, money, effectivePrice, isO
                     <span className="rail-turn">
                       {top ? <TopHanger x={hookX} width={G} /> : null}
                       {cut.back ? <img className="rail-back" src={"/rail/" + cut.back} alt="" loading="lazy" decoding="async" draggable="false" style={{ left: left + "px", top: (top ? HOOK - 7 : HOOK - 5) + "px", width: w + "px", height: h + "px" }} /> : null}
-                      {Math.abs(i - mid) <= 2 && !still ? [1, 2].map((z) => (
-                        <img key={z} className="rail-mid" src={"/rail/" + cut.file} alt="" decoding="async" draggable="false" style={{ left: left + "px", top: (top ? HOOK - 7 : HOOK - 1) + "px", width: w + "px", height: h + "px", transform: "translateZ(" + -z * 3.4 + "px)" }} />
-                      )) : null}
                       <img
                         className="rail-cut"
                         src={"/rail/" + cut.file}
                         alt=""
                         width={Math.round(w)}
                         height={Math.round(h)}
-                        loading={Math.abs(i - 2) <= 3 ? "eager" : "lazy"}
+                        loading={!useGL && Math.abs(i - 2) <= 3 ? "eager" : "lazy"}
                         decoding="async"
                         draggable="false"
                         style={{ left: left + "px", top: (top ? HOOK - 7 : HOOK - 1) + "px", width: w + "px", height: h + "px" }}
@@ -343,16 +384,16 @@ export const RAIL_CSS = `
 .rail-bar { position: absolute; left: 0; right: 0; top: 13px; height: 7px; background: var(--rail-steel); z-index: 1; box-shadow: 0 6px 10px rgba(20,20,26,.12); }
 .rail-bracket { position: absolute; top: 0; width: 9px; height: 17px; background: var(--rail-steel); z-index: 1; }
 .rail-bracket.is-a { left: 14%; } .rail-bracket.is-b { right: 14%; }
-.rail-scroll { position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 0 calc((100% - var(--rail-slot)) / 2); perspective: 900px; scrollbar-width: none; -webkit-overflow-scrolling: touch; list-style: none; margin: 0; z-index: 2; overscroll-behavior-x: contain; }
+.rail-scroll { position: absolute; inset: 0; z-index: 3; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 0 calc((100% - var(--rail-slot)) / 2); perspective: 900px; scrollbar-width: none; -webkit-overflow-scrolling: touch; list-style: none; margin: 0; overscroll-behavior-x: contain; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-slot { flex: 0 0 var(--rail-slot); height: 100%; scroll-snap-align: center; position: relative; transform-style: preserve-3d; }
 .rail-item { position: absolute; left: calc((var(--rail-slot) - var(--rail-g)) / 2); top: 0; width: var(--rail-g); height: 100%; display: block; transform-origin: 50% 16px; will-change: transform; outline: none; -webkit-tap-highlight-color: transparent; }
 .rail-item, .rail-swing, .rail-turn { transform-style: preserve-3d; }
 .rail-swing { position: absolute; inset: 0; display: block; transform-origin: 50% 16px; transform: rotate(var(--th, 0deg)); }
 .rail-back, .rail-mid { position: absolute; max-width: none; pointer-events: none; user-select: none; }
-.rail-back { transform: translateZ(-10px); }
-.rail-mid { filter: brightness(.42); }
-.rail-sec.is-still .rail-back { transform: none; }
+.rail-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+.rail-sec.has-gl .rail-turn { visibility: hidden; }
+.rail-sec.has-gl .rail-item { transform: none !important; }
 .rail-turn { position: absolute; inset: 0; display: block; transform-origin: 50% 0; }
 .rail-hanger { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; transform: translateZ(-5px); }
 .rail-hanger.is-front { z-index: 2; transform: translateZ(4px); }

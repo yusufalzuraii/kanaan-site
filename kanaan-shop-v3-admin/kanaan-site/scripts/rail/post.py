@@ -52,7 +52,7 @@ def make(k):
     rgb = rgb.astype(np.float32)
     # a little shade toward the outline: the piece reads as round
     dist = cv2.distanceTransform(solid, cv2.DIST_L2, 5)
-    shade = 1 - 0.2 * (1 - sstep(dist / (0.045 * w + 8)))
+    shade = 1 - 0.07 * (1 - sstep(dist / (0.045 * w + 8)))
     rgb *= shade[..., None]
     ys, xs = np.where(solid > 0); x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
     # the back: the same outline with the neck closed over (tops), in the garment's own colour, darker
@@ -79,9 +79,23 @@ def make(k):
         ys2, xs2 = np.where(al[: max(3, int(H * 0.05))]); nx = float(xs2.mean()) / W; wl = wr = nx
     else:
         ys2, xs2 = np.where(al[int(H * 0.012): max(4, int(H * 0.045))]); wl, wr = float(xs2.min()) / W, float(xs2.max()) / W; nx = (wl + wr) / 2
+    # the piece's shape for the 3D rail: how far each point stands out (front), the back's outline and its depth.
+    # A garment is drawn as a filled, rounded body: full depth a little way in from the outline, round at the edge,
+    # with the photo's own folds pressed lightly into it.
+    def puff(msk, R):
+        dd = cv2.distanceTransform(msk, cv2.DIST_L2, 5); t = np.clip(dd / R, 0, 1)
+        return cv2.GaussianBlur(np.sqrt(1 - (1 - t) ** 2).astype(np.float32), (0, 0), 2.0)
+    R0 = 0.11 * gw + 6
+    lum = cv2.cvtColor(np.clip(im, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+    folds = cv2.GaussianBlur(lum, (0, 0), 3) - cv2.GaussianBlur(lum, (0, 0), 14)
+    fd = np.clip(puff(solid, R0) * (0.9 + np.clip(folds * 0.8, -0.035, 0.035)), 0, 1) * (solid > 0)
+    bd = puff(back, R0) * 0.75
+    dm = np.dstack([fd * 255, ba * 255, bd * 255]).astype(np.uint8)[Y0:Y1, X0:X1]
+    dimg = Image.fromarray(dm, 'RGB').resize((front.width // 3, front.height // 3), Image.LANCZOS)
+    dimg.save(f'{OUT}/{k}.d.webp', 'WEBP', lossless=True, method=6)
     front.save(f'{OUT}/{k}.webp', 'WEBP', quality=84, method=6, alpha_quality=90)
     backi.save(f'{OUT}/{k}.b.webp', 'WEBP', quality=60, method=6, alpha_quality=70)
-    return part, {'color': k.split('__')[1], 'file': f'{k}.webp', 'back': f'{k}.b.webp', 'w': W, 'h': H, 'nx': round(nx, 4), 'wl': round(wl, 4), 'wr': round(wr, 4)}
+    return part, {'color': k.split('__')[1], 'file': f'{k}.webp', 'back': f'{k}.b.webp', 'depth': f'{k}.d.webp', 'col': [int(c) for c in col], 'w': W, 'h': H, 'nx': round(nx, 4), 'wl': round(wl, 4), 'wr': round(wr, 4)}
 
 pieces = {}
 for k in allow:

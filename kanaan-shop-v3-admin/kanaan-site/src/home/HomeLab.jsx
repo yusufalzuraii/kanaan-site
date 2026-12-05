@@ -44,6 +44,7 @@ import { detectTier } from "../store3d/tier.js";
 import { COLORS as PALETTE } from "../palette.js";
 import { useSiteSettings, saidaNote } from "../lib/siteSettings.js";
 import { OpenNow } from "../components/SiteBits.jsx";
+import Rail, { RAIL_CSS } from "./Rail.jsx";
 
 /* The 3D shop is its own file (three.js with it, ~170 KB on the wire), fetched after the page shows. On a weak phone
    connection, or when the shopper leaves while it is still coming (Instagram's browser, 7–14 Nov 2026: "Failed to fetch
@@ -406,6 +407,7 @@ export default function HomeLab({ home = false, products, loading, goCatalog, go
 
       <div id="lab-shop" className="lab-page">
         <NewIn featured={featured} loading={loading} goCatalog={goCatalog} openProduct={openProduct} likes={likes} toggleLike={toggleLike} />
+        <Rail products={products} openProduct={openProduct} money={money} effectivePrice={effectivePrice} isOnSale={isOnSale} />
         <Shelves products={products} counts={counts} goCatalog={goCatalog} />
         {saleCount > 0 && <SaleBand count={saleCount} maxDiscount={maxDiscount} goSale={goSale} />}
         <VisitStore />
@@ -946,7 +948,7 @@ function LabSwitcher({ variant, setVariant, canDo3D }) {
 /* Scoped styles for the lab. Plain CSS so it can't collide with the shop's
    own classes; everything is prefixed lab-. */
 function LabStyles() {
-  return <style>{LAB_CSS}</style>;
+  return <style>{LAB_CSS + RAIL_CSS}</style>;
 }
 
 const LAB_CSS = String.raw`

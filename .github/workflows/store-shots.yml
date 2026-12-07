@@ -1,7 +1,5 @@
 name: Store pictures (raw app screens)
 
-# Run by hand (Actions → Run workflow): takes the app's screens from the live shop at a phone's size
-# and puts them under Releases ("store-shots"), to compose the Google Play / App Store pictures from.
 on:
   workflow_dispatch:
 
@@ -18,12 +16,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci && npm run build && rm -rf dist/pos
       - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
-      - run: node scripts/store-shots.mjs
-      - name: Put the screens under Releases
+      - run: node scripts/app-review.mjs
+      - name: Put the review under Releases
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar czf store-shots.tgz shots
-          gh release create store-shots store-shots.tgz --repo "$GITHUB_REPOSITORY" --prerelease --title "Store pictures: raw screens" --notes "Raw app screens for the store pictures." \
-            || gh release upload store-shots store-shots.tgz --repo "$GITHUB_REPOSITORY" --clobber
+          tar czf app-review.tgz review
+          gh release create app-review app-review.tgz --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "App review: screens and measurements" --notes "Working files of the app review." \
+            || gh release upload app-review app-review.tgz --repo "$GITHUB_REPOSITORY" --clobber

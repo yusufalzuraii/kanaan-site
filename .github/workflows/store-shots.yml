@@ -1,7 +1,7 @@
 name: Store pictures (raw app screens)
 
-# on a branch other than main this checks the app instead: the integration test (a made-up shop), then the app's
-# screens on the live catalogue, put under Releases as "app-preview" to look at before a release
+# Run by hand (Actions → Run workflow): takes the app's screens from the live shop at a phone's size
+# and puts them under Releases ("store-shots"), to compose the Google Play / App Store pictures from.
 on:
   workflow_dispatch:
 
@@ -18,16 +18,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci && npm run build && rm -rf dist/pos
       - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
-      - run: node scripts/search.test.mjs
-      - run: CHROME= node scripts/app-smoke.mjs
-      - run: node scripts/app-tour.mjs
+      - run: node scripts/store-shots.mjs
       - name: Put the screens under Releases
-        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar czf app-preview.tgz tour
-          gh release create app-preview app-preview.tgz --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "App preview: screens before a release" --notes "Working files." \
-            || gh release upload app-preview app-preview.tgz --repo "$GITHUB_REPOSITORY" --clobber
+          tar czf store-shots.tgz shots
+          gh release create store-shots store-shots.tgz --repo "$GITHUB_REPOSITORY" --prerelease --title "Store pictures: raw screens" --notes "Raw app screens for the store pictures." \
+            || gh release upload store-shots store-shots.tgz --repo "$GITHUB_REPOSITORY" --clobber

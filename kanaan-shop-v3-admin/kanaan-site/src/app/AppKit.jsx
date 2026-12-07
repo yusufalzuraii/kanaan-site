@@ -324,7 +324,7 @@ export const APP_KIT_CSS = `
 /* the first opening: the shop's swing tag, big */
 .ak-welcome { --paper: #F7F4EE; background: var(--paper); color: #14141A; padding: 34px 22px calc(18px + var(--sab)); clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%, 0 22px); animation: sheetIn .5s cubic-bezier(.16,1,.3,1) both; }
 .ak-welcome .ak-eye { position: absolute; top: 12px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: rgba(10,10,14,.5); box-shadow: inset 0 0 0 2px #9a958c; }
-.ak-welcome-logo { display: block; height: 26px; width: auto; margin: 6px auto 0; filter: none; }
+.ak-welcome-logo { display: block; height: 26px; width: auto; margin: 6px auto 0; filter: none !important; }
 .ak-welcome-sub { font-family: 'Inter', sans-serif; font-size: 14px; line-height: 1.5; text-align: center; color: rgba(20,20,26,.66); margin: 10px auto 16px; max-width: 280px; }
 .ak-welcome-ledger { border-top: 1.5px solid #14141A; }
 .ak-welcome .ak-line { min-height: 46px; border-bottom-color: rgba(20,20,26,.12); color: #14141A; }

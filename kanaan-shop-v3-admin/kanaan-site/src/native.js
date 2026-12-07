@@ -90,11 +90,27 @@ export function playSuccessChime() {
    (متل ضغطة "رجوع" بالمتصفح) قبل ما يفكر يقفل التطبيق. بيتوصل
    بالـ App.jsx عبر registerBackButtonHandler(canGoBack, onBack).
    ---------------------------------------------------------- */
+/* Anything that opens over the page (a size sheet, the filter sheet, the photo viewer, a picker) puts its "close me"
+   on this stack while it is open: the phone's back button closes the top one before it goes anywhere else. */
+const backStack = [];
+export function pushBackClose(close) {
+  const entry = { close };
+  backStack.push(entry);
+  return () => { const i = backStack.indexOf(entry); if (i >= 0) backStack.splice(i, 1); };
+}
+export function closeTopSheet() {
+  const top = backStack[backStack.length - 1];
+  if (!top) return false;
+  try { top.close(); } catch { /* ignore */ }
+  return true;
+}
+
 export async function registerBackButtonHandler({ canGoBack, onBackWithinApp, onExitApp }) {
   if (!isNativeApp) return () => {};
   const { App } = await import("@capacitor/app");
 
   const sub = await App.addListener("backButton", () => {
+    if (closeTopSheet()) return;
     if (canGoBack()) {
       onBackWithinApp();
     } else {
@@ -113,8 +129,10 @@ export async function syncStatusBar(theme) {
   if (!isNativeApp) return;
   try {
     const { StatusBar, Style } = await import("@capacitor/status-bar");
+    // edge to edge (Android 15 and up) the page itself is behind the status bar: only the icons' colour is ours.
+    // The background call is kept for older phones and is allowed to fail on its own.
     await StatusBar.setStyle({ style: theme === "dark" ? Style.Dark : Style.Light });
-    await StatusBar.setBackgroundColor({ color: theme === "dark" ? "#0B0B0E" : "#F2F2F4" });
+    try { await StatusBar.setBackgroundColor({ color: theme === "dark" ? "#0B0B0E" : "#F2F2F4" }); } catch { /* edge to edge */ }
   } catch { /* بعض أجهزة الأندرويد ما بتدعم لون status bar، تجاهل */ }
 }
 
@@ -265,17 +283,43 @@ export function registerEdgeSwipeBack(onTrigger) {
    بيستدعى مرة وحدة لما التطبيق يفتح — إذا المستخدم رفض الإذن أو
    الجهاز ما بيدعم، بنسكت ونكمل عادي، الإشعارات مش وظيفة أساسية.
    ---------------------------------------------------------- */
-export async function registerPushNotifications(apiBaseUrl, onNotificationTap, onForegroundNotification) {
-  if (!isNativeApp) return;
+/* "granted" | "prompt" | "denied" | "none" (a browser, or a phone without it) */
+export async function pushPermission() {
+  if (!Capacitor.isNativePlatform()) return "none";
+  try {
+    const { PushNotifications } = await import("@capacitor/push-notifications");
+    const perm = await PushNotifications.checkPermissions();
+    if (perm.receive === "granted") return "granted";
+    if (perm.receive === "denied") return "denied";
+    return "prompt";
+  } catch { return "none"; }
+}
+
+/* The phone's own settings page for this app (to switch notifications back on after a "no"). */
+export async function openAppSettings() {
+  try {
+    const { App } = await import("@capacitor/app");
+    if (App.openSettings) { await App.openSettings(); return true; }
+  } catch { /* ignore */ }
+  return false;
+}
+
+let pushListening = false;
+/* ask: true = show the phone's permission question if it hasn't been answered (only after the shopper said yes to
+   ours); false = only carry on when it was already allowed. Returns whether notifications are on. */
+export async function registerPushNotifications(apiBaseUrl, onNotificationTap, onForegroundNotification, ask = true) {
+  if (!Capacitor.isNativePlatform()) return false;
   try {
     const { PushNotifications } = await import("@capacitor/push-notifications");
 
     let perm = await PushNotifications.checkPermissions();
-    if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") {
+    if (ask && (perm.receive === "prompt" || perm.receive === "prompt-with-rationale")) {
       perm = await PushNotifications.requestPermissions();
     }
-    if (perm.receive !== "granted") return; // المستخدم رفض — بنحترم قراره
+    if (perm.receive !== "granted") return false; // المستخدم رفض — بنحترم قراره
 
+    if (pushListening) { await PushNotifications.register(); return true; }
+    pushListening = true;
     await PushNotifications.register();
 
     PushNotifications.addListener("registration", async (token) => {
@@ -311,7 +355,8 @@ export async function registerPushNotifications(apiBaseUrl, onNotificationTap, o
         });
       }
     });
-  } catch { /* أي مشكلة هون ما لازم توقف باقي التطبيق */ }
+    return true;
+  } catch { /* أي مشكلة هون ما لازم توقف باقي التطبيق */ return false; }
 }
 
 /* ----------------------------------------------------------
@@ -447,10 +492,10 @@ export async function scheduleCartReminder(cartCount) {
     await LocalNotifications.schedule({
       notifications: [{
         id: CART_REMINDER_ID,
-        title: "Still thinking it over? 👀",
+        title: "Still in your bag",
         body: cartCount === 1
-          ? "The piece you picked is still in your cart — grab it before it's gone."
-          : `Your ${cartCount} picks are still in your cart — grab them before they're gone.`,
+          ? "The piece you picked is waiting. Sizes go quickly."
+          : `Your ${cartCount} pieces are waiting. Sizes go quickly.`,
         schedule: { at: new Date(Date.now() + CART_REMINDER_DELAY_MS) },
       }],
     });
@@ -523,5 +568,67 @@ export async function checkAppUpdate(apiBaseUrl) {
     return { available: latest > installed, installed, latest };
   } catch {
     return { available: false };
+  }
+}
+
+/* ----------------------------------------------------------
+   The orders placed from this phone, kept on it (the last 20): the app has no account, so this is how a shopper
+   gets back to an order's own page after leaving the thank-you screen (More → Your orders).
+   ---------------------------------------------------------- */
+const ORDERS_KEY = "kanaan-orders";
+export function getMyOrders() {
+  try {
+    const list = JSON.parse(localStorage.getItem(ORDERS_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((o) => o && o.n) : [];
+  } catch { return []; }
+}
+export function rememberOrder(o) {
+  if (!o || !o.orderNumber) return;
+  try {
+    const list = getMyOrders().filter((x) => x.n !== String(o.orderNumber));
+    list.unshift({ n: String(o.orderNumber), t: o.track || "", total: Number(o.total) || 0, q: Number(o.pieces) || 0, at: Date.now(), area: o.area || "" });
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(list.slice(0, 20)));
+  } catch { /* ignore */ }
+}
+
+/* The searches typed on this phone (the last 6), offered again when the search opens. */
+const SEARCHES_KEY = "kanaan-searches";
+export function getSearches() {
+  try { const l = JSON.parse(localStorage.getItem(SEARCHES_KEY) || "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+export function rememberSearch(q) {
+  const v = String(q || "").trim().slice(0, 40);
+  if (v.length < 2) return;
+  try {
+    const l = getSearches().filter((x) => x.toLowerCase() !== v.toLowerCase());
+    l.unshift(v);
+    localStorage.setItem(SEARCHES_KEY, JSON.stringify(l.slice(0, 6)));
+  } catch { /* ignore */ }
+}
+export function clearSearches() { try { localStorage.removeItem(SEARCHES_KEY); } catch { /* ignore */ } }
+
+/* The installed version's name ("1.3"), for the More page. */
+export async function appVersionName() {
+  if (!Capacitor.isNativePlatform()) return "";
+  try { const { App } = await import("@capacitor/app"); const info = await App.getInfo(); return info.version || ""; } catch { return ""; }
+}
+
+/* ----------------------------------------------------------
+   Notifications switched on from anywhere in the app (the welcome sheet's "Yes, tell me", More, "Notify me" on a
+   sold-out piece): the app says once how a notification is opened and shown, then any screen can ask.
+   ---------------------------------------------------------- */
+let pushSetup = null;
+export function setPushHandlers(apiBaseUrl, onTap, onForeground) { pushSetup = { apiBaseUrl, onTap, onForeground }; }
+export async function enablePush(ask = true) {
+  if (!pushSetup) return false;
+  return registerPushNotifications(pushSetup.apiBaseUrl, pushSetup.onTap, pushSetup.onForeground, ask);
+}
+/* the phone's token arrives a moment after the permission: wait for it (a few seconds at most) */
+export async function waitForPushToken(ms = 5000) {
+  const t0 = Date.now();
+  for (;;) {
+    try { const t = localStorage.getItem(PUSH_TOKEN_KEY); if (t) return t; } catch { return ""; }
+    if (Date.now() - t0 > ms) return "";
+    await new Promise((r) => setTimeout(r, 250));
   }
 }

@@ -18,7 +18,7 @@
    No emoji, no greeting, no counters at zero, no icon in a coloured square.
    ============================================================ */
 import React, { useMemo, useState } from "react";
-import { ArrowRight, ChevronRight, Heart } from "lucide-react";
+import { ArrowRight, ChevronRight, Heart, Search } from "lucide-react";
 import { OpenNow } from "../components/SiteBits.jsx";
 import { useSiteSettings, saidaNote } from "../lib/siteSettings.js";
 
@@ -33,7 +33,9 @@ function useHomeData(products, kit) {
     const sections = kit.CATEGORIES
       .map((c) => {
         const inIt = newest.filter((p) => p.category === c.id);
-        return { ...c, count: inIt.length, lead: inIt[0] || null };
+        // the newest piece of all is already the big photo above the sections: its section shows its next one
+        const lead = inIt[0] && newest[0] && inIt[0].id === newest[0].id && inIt[1] ? inIt[1] : inIt[0];
+        return { ...c, count: inIt.length, lead: lead || null };
       })
       .filter((c) => c.count > 0);
     return { live, newest, sale, maxOff, exclusives, sections };
@@ -334,9 +336,9 @@ function KanaanHome({ d, kit, nav, likes, toggleLike, recent, cart = [], product
 
       <div className="ah-top ahk-top">
         <kit.LogoMark variant="compact" className="ah-logo" />
-        <OpenNow className="ah-open" />
+        {nav.onSearch && <button className="ahk-search" onClick={nav.onSearch} aria-label="Search the shop" data-testid="home-search"><Search size={20} strokeWidth={2} /></button>}
       </div>
-      <p className="ahk-deliver">Delivery all over Lebanon {kit.money(s.deliveryFee)}{saida ? `, ${saida}` : ""}. Cash at your door.</p>
+      <p className="ahk-deliver"><OpenNow className="ah-open ahk-open" />Delivery all over Lebanon {kit.money(s.deliveryFee)}{saida ? `, ${saida}` : ""}. Cash at your door.</p>
 
       {(bagCount > 0 || saved.length > 0) && (
         <section className="ahk-yours">
@@ -419,7 +421,7 @@ export const APP_HOMES = [
 ];
 
 /** One of the app's homes (which = window | tag | shop). */
-export function AppHome({ which = "kanaan", products, kit, nav, likes, toggleLike, recent = [], cart = [], loading = false, error = null, onRetry }) {
+export function AppHome({ which = "kanaan", products, kit, nav, likes, toggleLike, recent = [], cart = [], loading = false, slow = false, error = null, onRetry }) {
   const d = useHomeData(products, kit);
   const H = (APP_HOMES.find((h) => h.id === which) || APP_HOMES[0]).C;
   if (!products.length) {
@@ -434,6 +436,7 @@ export function AppHome({ which = "kanaan", products, kit, nav, likes, toggleLik
           </div>
         ) : (
           <div className="ah-wait" aria-label="Loading">
+            {slow && <p className="ah-slow" role="status">The connection is slow. Still loading the pieces…</p>}
             <span className="ah-wait-front" />
             <span className="ah-wait-row"><i /><i /></span>
           </div>
@@ -582,10 +585,14 @@ const AH_CSS = `
 .ahs-tile-words small { font-family: 'Inter', sans-serif; font-size: 12px; opacity: .8; }
 
 /* 4. kanaan */
-.ah-kanaan { padding-top: env(safe-area-inset-top, 0px); }
+.ah-kanaan { padding-top: var(--sat); }
 .ahk-front .ahs-front-img { aspect-ratio: 16/11; object-position: center 18%; }
 .ahk-yours { display: flex; flex-direction: column; padding: 0 16px 22px; }
-.ahk-top { padding-top: 16px; padding-bottom: 4px; }
+.ahk-top { padding-top: 12px; padding-bottom: 2px; min-height: 60px; }
+.ahk-search { width: 44px; height: 44px; margin-right: -8px; border-radius: 50%; display: grid; place-items: center; color: var(--fg); flex-shrink: 0; }
+.ahk-search:active { background: var(--border); }
+.ahk-open { display: flex; text-align: left; font-size: 13px; margin-bottom: 3px; }
+.ah-slow { font-family: 'Inter', sans-serif; font-size: 13.5px; color: var(--fg-muted); padding: 0 4px 12px; }
 .ahk-deliver { font-family: 'Inter', sans-serif; font-size: 13px; color: var(--fg-muted); padding: 0 16px 18px; }
 .ahk-thumbs { display: flex; width: 64px; flex-shrink: 0; }
 .ahk-thumb { width: 34px; height: 42px; border-radius: 9px; object-fit: cover; background: var(--border); border: 2px solid var(--bg); margin-left: -14px; }

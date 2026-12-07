@@ -45,6 +45,9 @@ import {
   Gift,
   User,
   Banknote,
+  SlidersHorizontal,
+  Ellipsis,
+  ReceiptText,
 } from "lucide-react";
 /* The admin panel is a third of the front-end code — product editor,
    stock grid, order management, image optimizer — and no
@@ -59,6 +62,9 @@ const Admin = React.lazy(() => import("./Admin.jsx"));
    chunk, fetched only when a device can show it. */
 import HomeLab from "./home/HomeLab.jsx";
 import { AppHome, AppHomeLab } from "./home/AppHomes.jsx";
+/* what only the app has (1.3): the bottom sheet, the first opening, /more, the checkout's area sheet */
+import { Sheet, WelcomeSheet, MoreView, AreaField, useBackClose, APP_KIT_CSS } from "./app/AppKit.jsx";
+import { searchProducts } from "./lib/search.js";
 // the logo, as small files with their version in their names (cached for good): the PNGs were 114 KB and 163 KB,
 // and the header logo was the last thing a phone drew on most pages
 import LOGO_COMPACT from "./assets/logo-compact.webp";
@@ -105,6 +111,13 @@ import {
   scheduleCartReminder,
   cancelCartReminder,
   registerAppStateListener,
+  setPushHandlers,
+  enablePush,
+  waitForPushToken,
+  rememberOrder,
+  getSearches,
+  rememberSearch,
+  clearSearches,
 } from "./native.js";
 
 /* ============================================================
@@ -175,6 +188,14 @@ function slugify(str) {
    These arrays are filled in place (applyCategories), so every part of the shop reading them stays in step;
    the built-in list is only the first-paint fallback (and the last list seen is remembered on the device). */
 const CATEGORIES = [...FALLBACK_CATEGORIES];
+/* A section's name. A piece can sit in a section the shop has since hidden: it still gets a proper name
+   ("T-Shirts"), never the bare id or the word "Shop". */
+function catLabel(id) {
+  if (!id) return "";
+  const c = CATEGORIES.find((x) => x.id === id) || FALLBACK_CATEGORIES.find((x) => x.id === id);
+  return c ? c.label : String(id).replace(/[-_]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+}
+const PLAY_URL = "https://play.google.com/store/apps/details?id=com.kanaanshop.app";
 
 // ترتيب مخصص لشبكة "Browse" بالتطبيق: القطع الأكتر تصفّحاً أول (صف
 // أول)، والباقي بصف تاني — و"Old Money Collection" مستثناة عمداً
@@ -376,6 +397,7 @@ function parseRoute(path) {
   if (path === "/favorites") return { type: "favorites" };
   if (path === "/exclusives") return { type: "exclusives" };
   if (path === "/privacy") return { type: "privacy" };
+  if (path === "/more") return { type: "more" };
   if (path === "/shop") return { type: "catalog", category: "all", sub: null };
   if (path.startsWith("/shop/")) {
     const [category, sub] = path.slice(6).split("/").filter(Boolean);
@@ -819,9 +841,10 @@ function LikeButton({ liked, onToggle, size = "sm" }) {
         e.stopPropagation();
         onToggle();
       }}
-      className="glass rounded-full flex items-center justify-center tap-scale"
+      className="glass rounded-full flex items-center justify-center tap-scale hit-44"
       style={{ width: dim, height: dim }}
       aria-label={liked ? "Remove from favorites" : "Add to favorites"}
+      aria-pressed={liked}
     >
       <Heart className={size === "lg" ? "w-5 h-5" : "w-4 h-4"} fill={liked ? "var(--coral)" : "none"} style={{ color: liked ? "var(--coral)" : "var(--fg-muted)" }} />
     </button>
@@ -1036,6 +1059,13 @@ function SwatchPanel({ product, big, liked, onToggleLike, forceSoldOut, swipeabl
   const c1 = COLORS[product.colors[0]]?.hex || "#141414";
   const c2 = COLORS[product.colors[1]]?.hex || c1;
   const [imgOk, setImgOk] = useState(true);
+  useEffect(() => {
+    if (imgOk) return undefined;
+    const again = () => setImgOk(true);
+    window.addEventListener("kanaan-online", again);
+    window.addEventListener("online", again);
+    return () => { window.removeEventListener("kanaan-online", again); window.removeEventListener("online", again); };
+  }, [imgOk]);
 
   const shots = useMemo(() => {
     const first = getImageList(product)[0];
@@ -1509,7 +1539,7 @@ function AddedNote({ item, onView, onDone }) {
   useEffect(() => { const t = setTimeout(onDone, 3800); return () => clearTimeout(t); }, [item]); // eslint-disable-line react-hooks/exhaustive-deps
   const img = getImagesForColor(item.product, item.colorKey)[0]?.url;
   return (
-    <div className="added-note glass" role="status" data-testid="added-note" style={{ bottom: isNativeApp ? "calc(96px + env(safe-area-inset-bottom, 0px))" : "calc(18px + env(safe-area-inset-bottom, 0px))" }}>
+    <div className="added-note glass" role="status" data-testid="added-note" style={{ bottom: isNativeApp ? "calc(96px + var(--sab))" : "calc(18px + var(--sab))" }}>
       {img ? <img src={thumbUrlFor(img) || img} alt="" className="added-note-img" onError={photoFallback(img)} /> : <span className="added-note-img" />}
       <div className="min-w-0 flex-1">
         <p className="font-body text-sm font-medium leading-tight flex items-center gap-1.5"><Check className="w-3.5 h-3.5" style={{ color: "var(--teal-text)" }} /> Added to your bag</p>
@@ -1528,46 +1558,23 @@ function AddedNote({ item, onView, onDone }) {
    you recognise the piece before you click. Arrow keys + Enter work
    on desktop; it's a full-height sheet on a phone.
    ============================================================ */
-function scoreProduct(product, q) {
-  const name = product.name.toLowerCase();
-  if (name === q) return 100;
-  if (name.startsWith(q)) return 80;
-  if (name.includes(q)) return 60;
+/* what the search (src/lib/search.js) needs to know about a piece */
+const SEARCH_CTX = {
+  catLabel: (id) => catLabel(id),
+  colorLabel: (k) => COLORS[k]?.label || k,
+  price: (p) => effectivePrice(p),
+  onSale: (p) => isOnSale(p),
+  inStock: (p) => !p.soldOut && productHasStock(p),
+};
 
-  const category = (CATEGORIES.find((c) => c.id === product.category)?.label || "").toLowerCase();
-  const colorNames = (product.colors || []).map((k) => (COLORS[k]?.label || k).toLowerCase());
-  const sub = String(product.subcategory || "").toLowerCase();
-  const desc = (product.desc || "").toLowerCase();
-
-  // "black shirt", "jeans 32": every word must match somewhere, in any order
-  const words = q.split(/\s+/).filter(Boolean);
-  if (words.length > 1) {
-    let total = 0;
-    for (const w0 of words) {
-      const forms = w0.length > 3 && w0.endsWith("s") ? [w0, w0.slice(0, -1)] : [w0];
-      const hit = (t) => forms.some((w) => t.includes(w));
-      const sc = hit(name) ? 20 : hit(category) ? 14 : colorNames.some(hit) ? 12 : hit(sub) ? 10 : (product.sizes || []).some((z) => forms.includes(String(z).toLowerCase())) ? 10 : hit(desc) ? 4 : 0;
-      if (!sc) return 0;
-      total += sc;
-    }
-    return Math.min(59, total);
-  }
-
-  const forms = q.length > 3 && q.endsWith("s") ? [q, q.slice(0, -1)] : [q];
-  const hit = (t) => forms.some((w) => t.includes(w));
-  if (forms.length > 1 && hit(name)) return 55;
-  if (hit(category)) return 40;
-  if (colorNames.some(hit)) return 30;
-  if (hit(sub)) return 20;
-
-  // last resort: match against the description
-  if (hit(desc)) return 10;
-  return 0;
-}
-
+/* The search. Typing shows the pieces as you go (typos, Arabic words and prices are understood — lib/search.js).
+   Before typing: what you searched for last, what you looked at, and the sections. Nothing found: ask the shop on
+   WhatsApp with the words already written. In the app it opens from the top of the screen (the thumb's keyboard
+   is at the bottom) and "Search" on the keyboard keeps the list instead of jumping into the first piece. */
 function SearchOverlay({ open, onClose, products, openProduct, goCatalog, goSale }) {
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
+  const [recent, setRecent] = useState([]);
   const inputRef = useRef(null);
   // what people look for (counted once they stop typing), for the shop's statistics
   useEffect(() => {
@@ -1581,6 +1588,7 @@ function SearchOverlay({ open, onClose, products, openProduct, goCatalog, goSale
     if (open) {
       setQ("");
       setCursor(0);
+      setRecent(getSearches());
       // let the sheet mount before focusing, or mobile keyboards misfire
       const t = setTimeout(() => inputRef.current?.focus(), 60);
       return () => clearTimeout(t);
@@ -1595,118 +1603,158 @@ function SearchOverlay({ open, onClose, products, openProduct, goCatalog, goSale
     return () => { document.body.style.overflow = prev; };
   }, [open]);
 
-  const query = q.trim().toLowerCase();
-  const results = useMemo(() => {
-    if (!query) return [];
-    return products
-      .map((p) => ({ p, score: scoreProduct(p, query) }))
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((x) => x.p);
-  }, [query, products]);
+  const query = q.trim();
+  const results = useMemo(() => (query ? searchProducts(products, query, SEARCH_CTX, isNativeApp ? 30 : 8) : []), [query, products]);
+  const seen = useMemo(() => (open && isNativeApp ? getRecentlyViewed().map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 6) : []), [open, products]);
+  const sections = useMemo(() => CATEGORIES.filter((c) => products.some((p) => p.category === c.id && !p.soldOut)), [products, open]); // eslint-disable-line
+  const anySale = useMemo(() => products.some(isOnSale), [products]);
 
   useEffect(() => setCursor(0), [query]);
 
   if (!open) return null;
 
   const pick = (p) => {
+    rememberSearch(query);
     onClose();
     openProduct(p);
   };
 
   const onKeyDown = (e) => {
     if (e.key === "Escape") { onClose(); return; }
+    if (e.key === "Enter" && isNativeApp) { e.preventDefault(); rememberSearch(query); inputRef.current?.blur(); return; }
     if (results.length === 0) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => (c + 1) % results.length); }
     if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => (c - 1 + results.length) % results.length); }
     if (e.key === "Enter") { e.preventDefault(); pick(results[cursor]); }
   };
+  const askShop = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hi ${STORE_NAME}! Do you have: ${q.trim()}?`)}`;
 
   return (
-    <div className="fixed inset-0 z-50 search-fade" onClick={onClose} role="dialog" aria-modal="true" aria-label="Search the shop">
+    <div className="fixed inset-0 z-50 search-fade" onClick={onClose} role="dialog" aria-modal="true" aria-label="Search the shop" data-testid="search">
       <div className="absolute inset-0" style={{ background: "rgba(8,8,12,0.55)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }} />
       <div
-        className="relative mx-auto px-4 search-rise"
-        style={{ maxWidth: 560, paddingTop: "12vh" }}
+        className="relative mx-auto search-rise"
+        style={{ maxWidth: 560, padding: isNativeApp ? "calc(var(--sat) + 10px) 10px 0" : "12vh 16px 0" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="glass glass-sheen rounded-3xl overflow-hidden" style={{ boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
-          <div className="flex items-center gap-3 px-4" style={{ height: 58 }}>
-            <Search className="w-5 h-5 text-muted flex-shrink-0" />
+        <div className={`${isNativeApp ? "search-panel" : "glass glass-sheen"} rounded-3xl overflow-hidden`} style={{ boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
+          <div className="flex items-center gap-2 px-3" style={{ height: 58 }}>
+            {isNativeApp ? (
+              <button onClick={onClose} className="app-topbar-btn tap-scale flex-shrink-0 -ml-1.5" aria-label="Close search"><ArrowLeft className="w-5 h-5" /></button>
+            ) : (
+              <Search className="w-5 h-5 text-muted flex-shrink-0 ml-1" />
+            )}
             <input
               ref={inputRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Search for a piece, a colour, a category…"
-              className="flex-1 bg-transparent border-0 font-body outline-none"
+              placeholder={isNativeApp ? "Search the shop" : "Search for a piece, a colour, a category…"}
+              className="flex-1 min-w-0 bg-transparent border-0 font-body outline-none"
               style={{ fontSize: 16, color: "var(--fg)" }}
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-label="Search the shop"
+              data-testid="search-input"
             />
-            <button onClick={onClose} className="p-1.5 rounded-full tap-scale text-muted hover:text-coral flex-shrink-0" aria-label="Close search">
-              <X className="w-4 h-4" />
-            </button>
+            {(q || !isNativeApp) && (
+              <button onClick={() => { if (isNativeApp) { setQ(""); inputRef.current?.focus(); } else onClose(); }} className="app-topbar-btn tap-scale text-muted flex-shrink-0 -mr-1.5" aria-label={isNativeApp ? "Clear" : "Close search"}>
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           {query && (
-            <div style={{ borderTop: "1px solid var(--glass-border)", maxHeight: "56vh", overflowY: "auto" }}>
+            <div style={{ borderTop: "1px solid var(--border)", maxHeight: isNativeApp ? "calc(100vh - var(--sat) - 96px)" : "56vh", overflowY: "auto", overscrollBehavior: "contain" }} data-testid="search-results">
               {results.length === 0 ? (
-                <div className="px-4 py-8 text-center">
-                  <p className="font-body text-sm text-muted mb-3">Nothing matched “{q}”.</p>
-                  <button
-                    onClick={() => { onClose(); goCatalog("all"); }}
-                    className="font-body text-sm text-coral hover:underline"
-                  >
-                    Browse the full shop instead →
-                  </button>
+                <div className="px-5 py-8 text-center">
+                  <p className="font-display font-semibold text-base mb-1">Nothing for “{q.trim()}”</p>
+                  <p className="font-body text-sm text-muted mb-5">It may be in the shop and not online yet.</p>
+                  <div className="flex flex-col gap-2.5 items-stretch mx-auto" style={{ maxWidth: 280 }}>
+                    <a href={askShop} target="_blank" rel="noopener noreferrer" className="rounded-full font-body text-sm font-semibold py-3 tap-scale flex items-center justify-center gap-2" style={{ background: "var(--fg)", color: "var(--bg)" }} data-testid="search-ask">
+                      <MessageCircle className="w-4 h-4" /> Ask us on WhatsApp
+                    </a>
+                    <button onClick={() => { onClose(); goCatalog("all"); }} className="rounded-full font-body text-sm font-medium py-3 tap-scale" style={{ border: "1px solid var(--border)" }}>
+                      Browse the whole shop
+                    </button>
+                  </div>
                 </div>
               ) : (
-                results.map((p, i) => {
-                  const out = p.soldOut || !productHasStock(p);
-                  return (
-                    <button
-                      key={p.id}
-                      onClick={() => pick(p)}
-                      onMouseEnter={() => setCursor(i)}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors"
-                      style={{ background: cursor === i ? "var(--glass-bg)" : "transparent" }}
-                    >
-                      <SearchThumb product={p} />
-                      <span className="flex-1 min-w-0">
-                        <span className="block font-body text-sm truncate">{p.name}</span>
-                        <span className="block font-body text-xs text-muted">
-                          {CATEGORIES.find((c) => c.id === p.category)?.label}
-                          {out ? " · Sold out" : ""}
+                <>
+                  {isNativeApp && <p className="font-body text-xs text-muted px-4 pt-3 pb-1" aria-live="polite">{results.length === 30 ? "The first 30 pieces" : `${results.length} ${results.length === 1 ? "piece" : "pieces"}`}</p>}
+                  {results.map((p, i) => {
+                    const out = p.soldOut || !productHasStock(p);
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => pick(p)}
+                        onMouseEnter={() => setCursor(i)}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors"
+                        style={{ background: !isNativeApp && cursor === i ? "var(--glass-bg)" : "transparent", minHeight: 62 }}
+                        data-testid="search-hit"
+                      >
+                        <SearchThumb product={p} />
+                        <span className="flex-1 min-w-0">
+                          <span className="block font-body text-sm truncate">{p.name}</span>
+                          <span className="block font-body text-xs text-muted">
+                            {catLabel(p.category)}
+                            {out ? " · Sold out" : ""}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-num text-sm flex-shrink-0" style={{ color: p.discount > 0 ? "var(--coral)" : "var(--fg)" }}>
-                        {money(effectivePrice(p))}
-                      </span>
-                    </button>
-                  );
-                })
+                        <span className="font-num text-sm flex-shrink-0" style={{ color: p.discount > 0 ? "var(--coral-text)" : "var(--fg)" }}>
+                          {money(effectivePrice(p))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <div style={{ height: 8 }} />
+                </>
               )}
             </div>
           )}
 
           {!query && (
-            <div className="px-4 pb-4" style={{ borderTop: "1px solid var(--glass-border)", paddingTop: 14 }}>
-              <p className="font-body text-xs text-muted mb-2.5">Jump to</p>
+            <div className="px-4 pb-4" style={{ borderTop: "1px solid var(--border)", paddingTop: 14, maxHeight: isNativeApp ? "calc(100vh - var(--sat) - 96px)" : undefined, overflowY: "auto" }}>
+              {recent.length > 0 && (
+                <div className="mb-4" data-testid="search-recent">
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="font-body text-xs text-muted">You searched for</p>
+                    <button onClick={() => { clearSearches(); setRecent([]); }} className="font-body text-xs text-muted tap-scale" style={{ minHeight: 28, textDecoration: "underline", textUnderlineOffset: 2 }}>Clear</button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {recent.map((r) => (
+                      <button key={r} onClick={() => { setQ(r); inputRef.current?.focus(); }} className="search-chip tap-scale">{r}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {seen.length > 0 && (
+                <div className="mb-4">
+                  <p className="font-body text-xs text-muted mb-2">You looked at</p>
+                  <div className="flex gap-2.5 overflow-x-auto" style={{ scrollbarWidth: "none", margin: "0 -16px", padding: "0 16px" }}>
+                    {seen.map((p) => (
+                      <button key={p.id} onClick={() => { onClose(); openProduct(p); }} className="flex-shrink-0 text-left tap-scale" style={{ width: 76 }} aria-label={p.name}>
+                        <span className="block rounded-xl overflow-hidden" style={{ width: 76, height: 95, background: "var(--border)" }}>
+                          {getImages(p)[0] && <img src={thumbUrlFor(getImages(p)[0]) || getImages(p)[0]} alt="" className="w-full h-full" style={{ objectFit: "cover" }} loading="lazy" onError={photoFallback(getImages(p)[0])} />}
+                        </span>
+                        <span className="block font-num text-xs mt-1">{money(effectivePrice(p))}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="font-body text-xs text-muted mb-2.5">{isNativeApp ? "Sections" : "Jump to"}</p>
               <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => { onClose(); goSale(); }}
-                  className="font-body text-xs px-3 py-1.5 rounded-full tap-scale flex items-center gap-1"
-                  style={{ background: "rgba(255,69,34,0.14)", border: "1px solid rgba(255,69,34,0.4)", color: "var(--coral)" }}
-                >
-                  <Tag className="w-3 h-3" /> Sale
-                </button>
-                {CATEGORIES.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => { onClose(); goCatalog(c.id); }}
-                    className="font-body text-xs px-3 py-1.5 rounded-full tap-scale"
-                    style={{ background: "var(--glass-bg)", border: "1px solid var(--glass-border)" }}
-                  >
+                {anySale && (
+                  <button onClick={() => { onClose(); goSale(); }} className="search-chip is-sale tap-scale">
+                    <Tag className="w-3 h-3" /> Sale
+                  </button>
+                )}
+                {(sections.length ? sections : CATEGORIES).map((c) => (
+                  <button key={c.id} onClick={() => { onClose(); goCatalog(c.id); }} className="search-chip tap-scale">
                     {c.label}
                   </button>
                 ))}
@@ -2089,8 +2137,16 @@ function SaleView({ products, loading, goCatalog, openProduct, likes, toggleLike
 
   return (
     <div>
+      {/* the app: no banner. What is on offer, in one line, then the pieces. */}
+      {isNativeApp && (
+        <p className="font-body text-sm text-muted px-4 pt-5 pb-4" data-testid="sale-line">
+          {items.length > 0
+            ? <><span className="font-num text-fg">{items.length}</span> {items.length === 1 ? "piece" : "pieces"} marked down, up to <span className="font-num" style={{ color: "var(--coral-text)" }}>−{maxDiscount}%</span>. Sizes are what's left.</>
+            : "Nothing is marked down today."}
+        </p>
+      )}
       {/* Hero */}
-      <section className="relative overflow-hidden">
+      {!isNativeApp && <section className="relative overflow-hidden">
         <MeshBackground variant="hero" />
         <div className="absolute inset-0 pointer-events-none" aria-hidden="true" style={{ background: "linear-gradient(180deg, rgba(255,69,34,0.14), transparent 70%)" }} />
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-12 text-center">
@@ -2113,7 +2169,7 @@ function SaleView({ products, loading, goCatalog, openProduct, likes, toggleLike
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pb-16">
         {loading && items.length === 0 ? (
@@ -2203,7 +2259,7 @@ const SaleProductCard = memo(function SaleProductCard({ product, onOpen, liked, 
           <div className="flex items-baseline gap-2">
             <span className="font-num text-base text-coral">{money(effectivePrice(product))}</span>
             <span className="font-num text-xs text-muted line-through">{money(product.price)}</span>
-            <span className="font-body rounded-full ml-auto flex-shrink-0" style={{ fontSize: "0.62rem", padding: "2px 8px", background: "rgba(255,69,34,0.12)", border: "1px solid rgba(255,69,34,0.25)", color: "var(--coral-text)" }}>
+            <span className="font-body rounded-full ml-auto flex-shrink-0" style={{ fontSize: "0.7rem", padding: "2px 8px", background: "rgba(255,69,34,0.12)", border: "1px solid rgba(255,69,34,0.25)", color: "var(--coral-text)" }}>
               save {money(saving)}
             </span>
           </div>
@@ -2289,7 +2345,7 @@ export default function KanaanShopRoot() {
 }
 
 function KanaanShop() {
-  const { theme } = useApp();
+  const { theme, setTheme } = useApp();
   const [path, navigate, navDirection, canGoBack] = useRouter();
   const route = parseRoute(path);
   useEffect(() => {
@@ -2336,43 +2392,48 @@ function KanaanShop() {
   // حالة الاتصال — بانر بسيط بدل ما نسكت أو نخلي المستخدم يشوف
   // شاشة خطأ المتصفح المزعجة
   const [isOffline, setIsOffline] = useState(false);
-  useEffect(() => untilUnmount(registerNetworkListener((connected) => setIsOffline(!connected))), []);
+  const wasOffline = useRef(false);
+  useEffect(() => untilUnmount(registerNetworkListener((connected) => {
+    setIsOffline(!connected);
+    if (!connected) { wasOffline.current = true; return; }
+    if (!wasOffline.current) return;
+    wasOffline.current = false;
+    // back online: the photos that failed meanwhile load again, and prices and stock are brought up to date
+    try {
+      window.dispatchEvent(new Event("kanaan-online"));
+      document.querySelectorAll("img").forEach((img) => { if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) { const u = img.src; img.removeAttribute("src"); img.src = u; } });
+    } catch { /* ignore */ }
+    refreshNow.current && refreshNow.current({ quiet: true });
+  })), []);
+  const refreshNow = useRef(null);
 
   // إشعار داخلي بسيط لما يوصل إشعار والتطبيق مفتوح قدام المستخدم
   const [inAppNotification, setInAppNotification] = useState(null);
 
-  // إشعارات Push — بنسأل الإذن بعد ما شاشة الترحيب تتقفل (أو فوراً
-  // لو المستخدم شافها قبل)، مش فجأة بلا سياق أول ما التطبيق يفتح
+  // Notifications: the phone's own question is only asked after ours got a yes (the welcome sheet's "Yes, tell
+  // me", More → Notifications, "Notify me" on a sold-out piece). When it was already allowed, carry on quietly.
   useEffect(() => {
-    if (!showWelcome) {
-      const openNotificationUrl = (url) => {
-        // نستخرج بس المسار من الرابط الكامل ("/sale" من
-        // "https://kanaanshop.com/sale") ونفتحو بالراوتر الداخلي —
-        // هيك ما في نقلة صفحة كاملة لنطاق تاني (يلي كانت بتفتح
-        // متصفح خارجي بدل التطبيق).
-        try {
-          const path = new URL(url, SITE_URL).pathname;
-          navigate(path || "/");
-        } catch {
-          navigate("/");
-        }
-      };
+    const openNotificationUrl = (url) => {
+      // only the path ("/sale" out of "https://kanaanshop.com/sale"), opened by the app's own router
+      try {
+        const path = new URL(url, SITE_URL).pathname;
+        navigate(path || "/");
+      } catch {
+        navigate("/");
+      }
+    };
+    setPushHandlers(apiBase, openNotificationUrl, (n) => {
+      hapticLight();
+      setInAppNotification(n);
+      setTimeout(() => setInAppNotification(null), 5000);
+    });
+    enablePush(false);
+  }, []); // eslint-disable-line
 
-      registerPushNotifications(
-        apiBase,
-        openNotificationUrl,
-        (n) => {
-          hapticLight();
-          setInAppNotification(n);
-          setTimeout(() => setInAppNotification(null), 5000);
-        }
-      );
-    }
-  }, [showWelcome]);
-
-  const dismissWelcome = () => {
+  const dismissWelcome = (wantsPush) => {
     markWelcomeSeen();
     setShowWelcome(false);
+    if (wantsPush) enablePush(true);
   };
 
   // سحب من حافة الشاشة اليسرى للرجوع — بس إذا في فعلاً وين نرجع
@@ -2451,6 +2512,13 @@ function KanaanShop() {
     checkAppUpdate(apiBase).then(setUpdateInfo).catch(() => {});
   }, []);
   const [productsError, setProductsError] = useState(false);
+  // a slow network: after a few seconds of waiting the page says so, instead of an endless grey skeleton
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!catalogLoading) { setSlow(false); return undefined; }
+    const t = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(t);
+  }, [catalogLoading]);
 
   const catalogAt = useRef(Date.now());
   // quiet: brought up to date in the background (see below) — a failure then changes nothing on screen
@@ -2479,6 +2547,7 @@ function KanaanShop() {
     }
   };
 
+  refreshNow.current = refreshProducts;
   useEffect(() => {
     // the page came with the catalogue (current to the second): nothing to ask for now
     if (BOOT && BOOT.fresh) return undefined;
@@ -2511,6 +2580,7 @@ function KanaanShop() {
   const goSale = () => { navigate("/sale"); setMenuOpen(false); };
   const goFavorites = () => { navigate("/favorites"); setMenuOpen(false); };
   const goExclusives = () => { navigate("/exclusives"); setMenuOpen(false); };
+  const goMore = () => { navigate("/more"); setMenuOpen(false); };
   /* Stable identities for anything passed down to the product grid.
 
      Without useCallback these are recreated on every render of
@@ -2580,11 +2650,14 @@ function KanaanShop() {
     });
     hapticLight();
     playTapChime();
+    setShield(true);
+    setTimeout(() => setShield(false), 550);
     // a quick add from the grid stays on the grid (a note says it's in the bag); everywhere else the bag opens
     if (opts && opts.stay) setAddedNote({ product, size, colorKey, colorLabel, at: Date.now() });
     else setCartOpen(true);
   };
 
+  const [shield, setShield] = useState(false);
   const cartNow = useRef(cart); cartNow.current = cart;
   const updateQty = (key, delta) => {
     const was = cartNow.current.find((i) => i.key === key);
@@ -2655,12 +2728,16 @@ function KanaanShop() {
     return list;
   }, [route.type, route.category, route.sub, products]);
 
-  const currentProduct = route.type === "product" ? products.find((p) => p.slug === route.slug) : null;
+  // (an order's page links its pieces by their id)
+  const currentProduct = route.type === "product" ? (products.find((p) => p.slug === route.slug) || products.find((p) => String(p.id) === route.slug) || null) : null;
   const seenProduct = useRef("");
   useEffect(() => {
     if (currentProduct && seenProduct.current !== currentProduct.id) { seenProduct.current = currentProduct.id; insightPiece(currentProduct.id); insight("product", { id: currentProduct.id, v: effectivePrice(currentProduct) }); }
     if (!currentProduct) seenProduct.current = "";
   }, [currentProduct && currentProduct.id]);
+
+  // the product page has its own bar at the bottom ("Choose size"), the checkout its button: no tabs under them
+  const tabsHidden = route.type === "product" || route.type === "checkout";
 
   if (route.type === "admin") {
     return (
@@ -2690,17 +2767,19 @@ function KanaanShop() {
     <div
       data-theme={theme}
       className="min-h-screen bg-app text-fg font-body relative"
-      style={isNativeApp ? { paddingBottom: "calc(84px + env(safe-area-inset-bottom))" } : undefined}
+      style={isNativeApp ? { paddingBottom: route.type === "product" ? "calc(92px + var(--sab))" : tabsHidden ? "calc(12px + var(--sab))" : "calc(84px + var(--sab))" } : undefined}
     >
       <GlobalStyles />
       {isNativeApp ? (
         route.type !== "home" && (
           <AppTopBar
-            title={routeTitle(route, currentProduct)}
+            title={routeTitle(route, currentProduct, orderPlaced)}
             canGoBack={canGoBack()}
             onBack={() => window.history.back()}
             cartCount={cartCount}
             onCart={() => setCartOpen(true)}
+            onSearch={route.type === "checkout" ? null : () => setSearchOpen(true)}
+            showBag={route.type === "product"}
           />
         )
       ) : (
@@ -2710,7 +2789,7 @@ function KanaanShop() {
         </>
       )}
       {isNativeApp && isOffline && (
-        <div className="px-4 sm:px-6" style={{ paddingTop: route.type === "home" ? "calc(0.75rem + env(safe-area-inset-top, 0px))" : 8 }}>
+        <div className="px-4 sm:px-6" style={{ paddingTop: route.type === "home" ? "calc(0.75rem + var(--sat))" : 8 }}>
           <div className="glass rounded-2xl px-4 py-2.5 flex items-center gap-2">
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--coral)", flexShrink: 0 }} />
             <p className="font-body text-xs text-muted">You're offline — showing what's saved on your phone.</p>
@@ -2729,7 +2808,7 @@ function KanaanShop() {
       </div>
 
       {isNativeApp && !isOffline && updateInfo.available && (
-        <div className="px-4 sm:px-6" style={{ paddingTop: route.type === "home" ? "calc(0.75rem + env(safe-area-inset-top, 0px))" : 8 }}>
+        <div className="px-4 sm:px-6" style={{ paddingTop: route.type === "home" ? "calc(0.75rem + var(--sat))" : 8 }}>
           <div className="glass rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--teal)", flexShrink: 0 }} />
@@ -2750,7 +2829,7 @@ function KanaanShop() {
       <main>
         <PageTransition path={path} direction={navDirection}>
         {route.type === "home" && isNativeApp && (
-          <AppHome which="kanaan" products={products} loading={catalogLoading} error={productsError} onRetry={refreshProducts} kit={APP_HOME_KIT} nav={{ openProduct, goCatalog, goSale, goExclusives, goFavorites, onCart: () => setCartOpen(true) }} likes={likes} toggleLike={toggleLike} cart={cart} recent={getRecentlyViewed().map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 8)} />
+          <AppHome which="kanaan" slow={slow} products={products} loading={catalogLoading} error={productsError} onRetry={refreshProducts} kit={APP_HOME_KIT} nav={{ openProduct, goCatalog, goSale, goExclusives, goFavorites, onCart: () => setCartOpen(true), onSearch: () => setSearchOpen(true) }} likes={likes} toggleLike={toggleLike} cart={cart} recent={getRecentlyViewed().map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 8)} />
         )}
         {route.type === "home" && !isNativeApp && (HOME_3D ? (
           <HomeLab home products={products} loading={catalogLoading} goCatalog={goCatalog} goSale={goSale} openProduct={openProduct} likes={likes} toggleLike={toggleLike} appExclusiveCount={appExclusiveCount} />
@@ -2761,13 +2840,13 @@ function KanaanShop() {
           <HomeLab products={products} loading={catalogLoading} goCatalog={goCatalog} goSale={goSale} openProduct={openProduct} likes={likes} toggleLike={toggleLike} appExclusiveCount={appExclusiveCount} />
         )}
         {route.type === "applab" && (
-          <AppHomeLab products={products} loading={catalogLoading} error={productsError} onRetry={refreshProducts} kit={APP_HOME_KIT} nav={{ openProduct, goCatalog, goSale, goExclusives, goFavorites, onCart: () => setCartOpen(true) }} likes={likes} toggleLike={toggleLike} cart={cart} recent={getRecentlyViewed().map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 8)} />
+          <AppHomeLab products={products} loading={catalogLoading} error={productsError} onRetry={refreshProducts} kit={APP_HOME_KIT} nav={{ openProduct, goCatalog, goSale, goExclusives, goFavorites, onCart: () => setCartOpen(true), onSearch: () => setSearchOpen(true) }} likes={likes} toggleLike={toggleLike} cart={cart} recent={getRecentlyViewed().map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 8)} />
         )}
         {route.type === "sale" && (
           <SaleView products={products} loading={catalogLoading} goCatalog={goCatalog} openProduct={openProduct} likes={likes} toggleLike={toggleLike} />
         )}
         {route.type === "catalog" && (
-          <CatalogView activeCategory={route.category} activeSub={route.sub} loading={catalogLoading} error={productsError} onRetry={refreshProducts} goCatalog={goCatalog} products={filteredProducts} openProduct={openProduct} likes={likes} toggleLike={toggleLike} />
+          <CatalogView activeCategory={route.category} activeSub={route.sub} loading={catalogLoading} slow={slow} error={productsError} onRetry={refreshProducts} goCatalog={goCatalog} goSale={goSale} products={filteredProducts} allProducts={products} openProduct={openProduct} likes={likes} toggleLike={toggleLike} onSearch={() => setSearchOpen(true)} />
         )}
         {route.type === "favorites" && (
           <FavoritesView products={products} loading={catalogLoading} likes={likes} openProduct={openProduct} toggleLike={toggleLike} goCatalog={goCatalog} />
@@ -2776,6 +2855,9 @@ function KanaanShop() {
           <ExclusivesView products={products} loading={catalogLoading} likes={likes} openProduct={openProduct} toggleLike={toggleLike} />
         )}
         {route.type === "privacy" && <PrivacyPolicyView />}
+        {(route.type === "more" || (route.type === "account" && isNativeApp)) && (
+          <MoreView navigate={navigate} money={money} theme={theme} setTheme={setTheme} whatsapp={WHATSAPP_NUMBER} instagram={INSTAGRAM_URL} mapsUrl={MAPS_URL} storeName={STORE_NAME} playUrl={PLAY_URL} onEnablePush={() => enablePush(true)} likesCount={likes.length} goFavorites={goFavorites} />
+        )}
         {route.type === "product" && currentProduct && (
           <ProductView product={currentProduct} products={products} addToCart={addToCart} openProduct={openProduct} liked={likes.includes(currentProduct.id)} toggleLike={() => toggleLike(currentProduct.id)} likes={likes} onLike={toggleLike} />
         )}
@@ -2800,6 +2882,7 @@ function KanaanShop() {
               insight("order", { x: String((orderInfo && orderInfo.orderNumber) || ""), v: orderInfo && orderInfo.total, q: cart.reduce((a, i) => a + i.qty, 0) });
               flushInsight(false);
               setLastOrder(orderInfo);
+              if (orderInfo && !orderInfo.viaWhatsApp) rememberOrder({ ...orderInfo, pieces: cart.reduce((a, i) => a + i.qty, 0) });
               setCart([]);
               setOrderPlaced(true);
               window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2808,21 +2891,22 @@ function KanaanShop() {
               // a Whish order: its own page sends them to Whish and shows the payment come in
               insight("order", { x: String(o.orderNumber || ""), v: o.total, q: cart.reduce((a, i) => a + i.qty, 0) });
               flushInsight(false);
+              rememberOrder({ ...o, pieces: cart.reduce((a, i) => a + i.qty, 0) });
               setCart([]);
               navigate(`/order/${o.orderNumber}?t=${encodeURIComponent(o.track)}&go=1`);
             }}
           />
         )}
-        {route.type === "checkout" && orderPlaced && <ConfirmationView order={lastOrder} goHome={goHome} />}
+        {route.type === "checkout" && orderPlaced && <ConfirmationView order={lastOrder} goHome={goHome} navigate={navigate} />}
         {route.type === "review" && <ReviewPage token={route.token} apiBase={apiBase} goHome={goHome} />}
-        {route.type === "account" && <AccountPage navigate={navigate} />}
-        {route.type === "order" && <TrackPage id={route.id} t={route.t} navigate={navigate} api={apiBase} />}
+        {route.type === "account" && !isNativeApp && <AccountPage navigate={navigate} />}
+        {route.type === "order" && <TrackPage id={route.id} t={route.t} navigate={navigate} api={apiBase} app={isNativeApp} />}
         </PageTransition>
       </main>
 
-      {isNativeApp ? <AppFootnote /> : <Footer goCatalog={goCatalog} goSale={goSale} />}
+      {isNativeApp ? (route.type !== "more" && route.type !== "account" && route.type !== "order" && <AppFootnote product={route.type === "product" ? currentProduct : null} />) : <Footer goCatalog={goCatalog} goSale={goSale} />}
       {/* the checkout has its own WhatsApp step, the order's page its own "Ask about this order": the round button would sit on them */}
-      {route.type !== "checkout" && route.type !== "review" && route.type !== "order" && <WhatsAppFab raised={route.type === "product"} product={route.type === "product" ? currentProduct : null} />}
+      {route.type !== "checkout" && route.type !== "review" && route.type !== "order" && route.type !== "more" && !(isNativeApp && route.type === "account") && <WhatsAppFab raised={route.type === "product"} product={route.type === "product" ? currentProduct : null} />}
       <SearchOverlay
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
@@ -2844,22 +2928,25 @@ function KanaanShop() {
         removeFromCart={removeFromCart}
         total={cartTotal}
         onCheckout={goCheckout}
+        onShop={() => { setCartOpen(false); goCatalog("all"); }}
       />
-      {isNativeApp && route.type !== "checkout" && (
+      {isNativeApp && !tabsHidden && (
         <BottomTabBar
           activeType={route.type}
           goHome={goHome}
           goCatalog={goCatalog}
-          onSearch={() => setSearchOpen(true)}
           goFavorites={goFavorites}
+          goMore={goMore}
           onCart={() => setCartOpen(true)}
           cartCount={cartCount}
           likesCount={likes.length}
         />
       )}
+      {/* for half a second after "Add": a second, hurried tap lands on nothing (it used to open what was under the sheet) */}
+      {shield && <div className="fixed inset-0 z-[95]" aria-hidden="true" />}
       {/* شاشة الترحيب ما بتطلع إلا بعد ما السبلاش يخلص — حتى ما
           يتراكبوا فوق بعض بأول تشغيل */}
-      {showWelcome && !showSplash && <WelcomeSheet onDismiss={dismissWelcome} />}
+      {showWelcome && !showSplash && <WelcomeSheet onDone={dismissWelcome} money={money} LogoMark={LogoMark} onPrivacy={() => { dismissWelcome(false); navigate("/privacy"); }} />}
       {showSplash && <AnimatedSplash onDone={() => setShowSplash(false)} />}
       <InAppNotificationBanner
         notification={inAppNotification}
@@ -2917,7 +3004,9 @@ function GlobalStyles() {
         --coral-text: #C93412;
         --teal-text: #0B7A6D;
       }
-      :root { --coral: #FF4522; --teal: #12B3A0; }
+      :root { --coral: #FF4522; --teal: #12B3A0;
+        --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+        --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
 
       /* This site's light/dark mode is a manual toggle only, never tied to
          the OS setting (see the header switch) — so this block doesn't
@@ -3552,8 +3641,15 @@ function GlobalStyles() {
       }
 
       .tap-scale { transition: transform 0.15s ease; }
+      .hit-44 { position: relative; }
+      .hit-44::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+      .card-swatch { position: relative; }
+      .card-swatch::after { content: ""; position: absolute; inset: -9px -4px; }
+      /* the bag, in the app: solid (the page behind it used to show through the glass) */
+      .bag-panel { background: var(--bg); border: 1px solid var(--border); box-shadow: 0 18px 60px rgba(10,10,14,.28); }
+      [data-theme="dark"] .bag-panel { background: #121216; }
 
-      /* شريط التنقل السفلي — حصري للتطبيق. env(safe-area-inset-bottom)
+      /* شريط التنقل السفلي — حصري للتطبيق. var(--sab)
          بيحسب مساحة أزرار التنقل الأصلية بأندرويد (gesture bar) حتى
          الشريط ما يضل ملزوق تحتها مباشرة. */
       /* ---------- ANIMATED SPLASH (التطبيق بس) ---------- */
@@ -3644,7 +3740,47 @@ function GlobalStyles() {
          الشريط بيتمدد لتحت بهدوء بدل ما ينكسر. */
       .native-tab-bar {
         min-height: 60px;
+        left: 50%; transform: translateX(-50%);
+        width: min(calc(100% - 24px), 480px);
       }
+      /* a phone held sideways: the bar keeps to the middle and gets thinner, so the page stays readable */
+      @media (orientation: landscape) and (max-height: 520px) {
+        .native-tab-bar { min-height: 48px; width: min(calc(100% - 24px), 420px); }
+        .native-tab-bar button { flex-direction: row !important; gap: 6px !important; }
+      }
+      .app-help { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 13.5px; font-weight: 500; color: var(--fg); border: 1px solid var(--border); background: var(--field-bg); }
+      .search-panel { background: var(--bg); border: 1px solid var(--border); }
+      [data-theme="dark"] .search-panel { background: #121216; }
+      .search-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 14px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 13px; background: var(--field-bg); border: 1px solid var(--border); color: var(--fg); }
+      .search-chip.is-sale { color: var(--coral-text); border-color: color-mix(in srgb, var(--coral) 45%, transparent); background: color-mix(in srgb, var(--coral) 10%, transparent); }
+      /* the app's shop page: a search field, one line of sections, "Sort & filter" */
+      .ac-head { margin: 0 -16px 14px; }
+      .ac-search { display: flex; align-items: center; gap: 9px; width: calc(100% - 32px); margin: 0 16px 12px; min-height: 46px; padding: 0 16px; border-radius: 999px; background: var(--field-bg); border: 1px solid var(--border); font-family: 'Inter', sans-serif; font-size: 15px; color: var(--fg-muted); text-align: left; }
+      .ac-row { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; padding: 0 16px; border-bottom: 1px solid var(--border); scroll-padding: 0 16px; }
+      .ac-row::-webkit-scrollbar { display: none; }
+      .ac-tab { position: relative; flex-shrink: 0; min-height: 46px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; color: var(--fg-muted); white-space: nowrap; }
+      .ac-tab.is-on { color: var(--fg); }
+      .ac-tab.is-on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2.5px; border-radius: 2px; background: var(--fg); }
+      .ac-tab.is-sale { color: var(--coral-text); }
+      .ac-row.is-sub { gap: 8px; border-bottom: 0; padding-top: 12px; }
+      .ac-sub { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 13px; white-space: nowrap; color: var(--fg-muted); border: 1px solid var(--border); background: var(--field-bg); }
+      .ac-sub.is-on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+      .ac-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; }
+      .ac-filter { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px; border-radius: 999px; font-family: 'Inter', sans-serif; font-weight: 500; font-size: 13.5px; color: var(--fg); border: 1px solid var(--border); background: var(--bg-soft); flex-shrink: 0; }
+      .ac-filter.is-on { border-color: var(--fg); }
+      .ac-filter b { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--coral); color: #fff; font-family: 'Space Grotesk', sans-serif; font-size: 11px; font-weight: 700; }
+      .ac-on { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 0; }
+      .ac-x { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px 0 12px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 13px; background: var(--fg); color: var(--bg); }
+      .ac-x .cat-swatch { box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
+      .ac-label { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px; margin: 18px 0 8px; }
+      .ac-label:first-child { margin-top: 4px; }
+      .ac-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+      .ac-wrap .cat-size { min-width: 50px; height: 42px; }
+      .ac-wrap .cat-chip { height: 42px; }
+      .app-topbar { min-height: 52px; }
+      .app-topbar-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+      .app-topbar-btn:active { background: var(--border); }
+      ${APP_KIT_CSS}
       /* نفس المنطق للبادجات: بدل أبعاد ثابتة بتقص الرقم لما يكبر الخط،
          منخلي الحد الأدنى ثابت والباقي بيتمدد مع المحتوى. */
       .native-badge {
@@ -4328,12 +4464,9 @@ function ExclusivesView({ products, loading, likes, openProduct, toggleLike }) {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-      <div className="rounded-3xl p-5 mb-6" style={{ background: "#141416" }}>
-        <h1 className="font-display font-bold text-2xl" style={{ color: "#fff" }}>🔥 App Exclusives</h1>
-        <p className="font-body text-sm mt-1" style={{ color: "rgba(255,255,255,0.6)" }}>
-          Prices only visible here — not on the website, not searchable, app-only.
-        </p>
-      </div>
+      <p className="font-body text-sm text-muted mb-5">
+        {exclusives.length > 0 ? `${exclusives.length} ${exclusives.length === 1 ? "piece" : "pieces"} at a price that isn't on the website.` : "Prices that aren't on the website show up here."}
+      </p>
 
       {loading && exclusives.length === 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -4342,7 +4475,7 @@ function ExclusivesView({ products, loading, likes, openProduct, toggleLike }) {
           ))}
         </div>
       ) : exclusives.length === 0 ? (
-        <p className="font-body text-sm text-muted text-center py-16">Nothing exclusive up right now — check back soon.</p>
+        <p className="font-body text-sm text-muted text-center py-16">Nothing here at the moment.</p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {exclusives.map((p) => (
@@ -4360,7 +4493,7 @@ function ExclusivesLockedView() {
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-24 text-center">
       <div className="glass w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6">
-        <span style={{ fontSize: 26 }}>🔒</span>
+        <Smartphone className="w-6 h-6" />
       </div>
       <h1 className="font-display font-bold text-2xl mb-2">App-only pricing</h1>
       <p className="font-body text-muted mb-8 max-w-sm mx-auto">
@@ -4387,9 +4520,9 @@ function FavoritesView({ products, loading, likes, openProduct, toggleLike, goCa
   const favProducts = products.filter((p) => likes.includes(p.id));
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-      <h1 className="font-display font-bold text-3xl mb-1">Favorites</h1>
-      <p className="font-body text-sm text-muted mb-8">Pieces you've saved to come back to.</p>
+    <div className={`max-w-6xl mx-auto px-4 sm:px-6 ${isNativeApp ? "py-5" : "py-10"}`}>
+      {!isNativeApp && <h1 className="font-display font-bold text-3xl mb-1">Favorites</h1>}
+      <p className="font-body text-sm text-muted mb-8">{isNativeApp && favProducts.length > 0 ? `${favProducts.length} ${favProducts.length === 1 ? "piece" : "pieces"} you saved to come back to.` : "Pieces you've saved to come back to."}</p>
 
       {loading && products.length === 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
@@ -4400,8 +4533,8 @@ function FavoritesView({ products, loading, likes, openProduct, toggleLike, goCa
       ) : favProducts.length === 0 ? (
         <div className="text-center py-16">
           <Heart className="w-10 h-10 text-muted mx-auto mb-3" style={{ opacity: 0.3 }} />
-          <p className="font-body text-sm text-muted mb-4">Nothing saved yet — tap the heart on any piece to add it here.</p>
-          <button onClick={() => goCatalog("all")} className="text-coral font-body text-sm hover:underline">Browse the shop</button>
+          <p className="font-body text-sm text-muted mb-5">Nothing saved yet. Tap the heart on any piece to keep it here.</p>
+          <button onClick={() => goCatalog("all")} className="glass rounded-full font-body text-sm font-medium px-6 py-3 tap-scale">Browse the shop</button>
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
@@ -4502,8 +4635,9 @@ function writeCatalogQuery(patch) {
 // a piece can be bought in this size, in at least one colour
 const leftInSize = (p, size) => !p.soldOut && p.colors.some((c) => stockFor(p, c, size) > 0);
 
-function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCatalog, products, openProduct, likes, toggleLike }) {
-  const label = activeCategory === "all" ? "Shop" : CATEGORIES.find((c) => c.id === activeCategory)?.label || "Shop";
+function CatalogView({ activeCategory, activeSub, loading, slow, error, onRetry, goCatalog, goSale, products, allProducts = products, openProduct, likes, toggleLike, onSearch }) {
+  const label = activeCategory === "all" ? "Shop" : catLabel(activeCategory) || "Shop";
+  const [sheet, setSheet] = useState(false);
   // coming back from a product: as many pieces as were showing (the page scrolls back to where you were)
   const [shown, setShown] = useState(() => {
     const n = Number(window.history.state && window.history.state.shown);
@@ -4577,10 +4711,13 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
     if (sizeF) l = l.filter((p) => (p.sizes || []).some((s) => sizeNorm(s) === sizeNorm(sizeF) && leftInSize(p, s)));
     if (colorF) l = l.filter(inColor);
     if (band) l = l.filter(inPrice);
+    const out = (p) => (p.soldOut || !productHasStock(p) ? 1 : 0);
     if (sort) {
-      const out = (p) => (p.soldOut || !productHasStock(p) ? 1 : 0);
       const key = sort === "new" ? (p) => -(p.createdAt || 0) : sort === "low" ? (p) => effectivePrice(p) : (p) => -effectivePrice(p);
       l = [...l].sort((a, b) => out(a) - out(b) || key(a) - key(b));
+    } else if (l.some(out)) {
+      // the shop's own order, with what is sold out after what can be bought
+      l = [...l.filter((p) => !out(p)), ...l.filter(out)];
     }
     return l;
   }, [products, sizeF, sort, colorF, priceF]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4588,8 +4725,153 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
   const visible = list.slice(0, shown);
   const remaining = list.length - visible.length;
 
+  /* ---- the app: one line of sections, then "Sort & filter" in a sheet (the chips used to fill most of the first
+     screen before a single piece showed) ---- */
+  const shownBands = bands.filter((b) => b.id === priceF || bandCount(b.id) > 0);
+  const liveIn = useMemo(() => {
+    const n = new Map();
+    for (const p of allProducts) if (!p.soldOut && productHasStock(p)) n.set(p.category, (n.get(p.category) || 0) + 1);
+    return n;
+  }, [allProducts]);
+  const liveAll = useMemo(() => [...liveIn.values()].reduce((a, b) => a + b, 0), [liveIn]);
+  const sections = CATEGORIES.filter((c) => liveIn.get(c.id) > 0 || c.id === activeCategory);
+  const anySale = useMemo(() => allProducts.some(isOnSale), [allProducts]);
+  const soldN = useMemo(() => list.filter((p) => p.soldOut || !productHasStock(p)).length, [list]);
+  const onN = (sizeF ? 1 : 0) + (colorF ? 1 : 0) + (priceF ? 1 : 0);
+  const rowRef = useRef(null);
+  useEffect(() => {
+    const el = rowRef.current && rowRef.current.querySelector(".is-on");
+    if (el && el.scrollIntoView) el.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [activeCategory]);
+  // more pieces arrive as the end of the list comes near (the app; the website keeps its "Load more")
+  const moreRef = useRef(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!isNativeApp || !el || remaining <= 0 || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setShown((n) => n + PAGE_SIZE); }, { rootMargin: "700px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [remaining, shown]);
+
+  const sizeChips = sizeOptions.length > 1 && sizeOptions.map((s) => {
+    const on = sizeNorm(s) === sizeNorm(sizeF);
+    const mine = isMineChip(s);
+    return (
+      <button key={s} type="button" className={`cat-size tap-scale ${on ? "is-on" : ""}`} aria-pressed={on} aria-label={`${s}${mine ? ", your size" : ""}`} onClick={() => { setFilter({ size: on ? "" : s }); hapticLight(); }}>
+        {mine && <span className="my-size-dot is-corner" aria-hidden="true" />}
+        {s}
+      </button>
+    );
+  });
+
+  const appTools = (
+    <div className="ac-head" data-testid="catalog-tools">
+      <button type="button" className="ac-search tap-scale" onClick={onSearch} data-testid="shop-search">
+        <Search className="w-4 h-4" /> Search {liveAll || ""} pieces
+      </button>
+      <div className="ac-row" ref={rowRef} role="tablist" aria-label="Sections">
+        <button role="tab" aria-selected={activeCategory === "all"} className={`ac-tab tap-scale ${activeCategory === "all" ? "is-on" : ""}`} onClick={() => goCatalog("all")}>All</button>
+        {anySale && <button role="tab" aria-selected={false} className="ac-tab is-sale tap-scale" onClick={goSale}>Sale</button>}
+        {sections.map((c) => (
+          <button key={c.id} role="tab" aria-selected={activeCategory === c.id} className={`ac-tab tap-scale ${activeCategory === c.id ? "is-on" : ""}`} onClick={() => goCatalog(c.id)} data-cat={c.id}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {subs.length > 0 && (
+        <div className="ac-row is-sub" role="group" aria-label="Fit">
+          <button className={`ac-sub tap-scale ${!activeSub ? "is-on" : ""}`} aria-pressed={!activeSub} onClick={() => goCatalog(activeCategory)}>All fits</button>
+          {subs.map((sb) => (
+            <button key={sb.id} className={`ac-sub tap-scale ${activeSub === sb.id ? "is-on" : ""}`} aria-pressed={activeSub === sb.id} onClick={() => goCatalog(activeCategory, sb.id)}>{sb.label}</button>
+          ))}
+        </div>
+      )}
+      {products.length > 0 && (
+        <div className="ac-bar">
+          <p className="font-body text-sm text-muted" aria-live="polite" data-testid="catalog-count">
+            <span className="font-num text-fg">{list.length - soldN}</span> {list.length - soldN === 1 ? "piece" : "pieces"}{soldN > 0 ? ` · ${soldN} sold out` : ""}
+          </p>
+          <button type="button" className={`ac-filter tap-scale ${onN || sort ? "is-on" : ""}`} onClick={() => { setSheet(true); hapticLight(); }} data-testid="catalog-filter">
+            <SlidersHorizontal className="w-4 h-4" /> {sort ? (SORTS.find((x) => x.id === sort) || {}).short : "Sort"} &amp; filter{onN > 0 && <b>{onN}</b>}
+          </button>
+        </div>
+      )}
+      {filtered && (
+        <div className="ac-on" data-testid="catalog-on">
+          {sizeF && <button className="ac-x tap-scale" onClick={() => setFilter({ size: "" })} aria-label={`Size ${sizeF}, remove`}>Size {sizeF} <X className="w-3.5 h-3.5" /></button>}
+          {colorF && <button className="ac-x tap-scale" onClick={() => setFilter({ color: "" })} aria-label={`${COLORS[colorF]?.label || colorF}, remove`}><span className="cat-swatch" style={{ background: swatchBackground(colorF) }} aria-hidden="true" />{COLORS[colorF]?.label || colorF} <X className="w-3.5 h-3.5" /></button>}
+          {priceF && <button className="ac-x tap-scale" onClick={() => setFilter({ price: "" })} aria-label="Price, remove">{(bands.find((b) => b.id === priceF) || {}).label || "Price"} <X className="w-3.5 h-3.5" /></button>}
+          <button className="cat-clear tap-scale" onClick={() => { setFilter({ size: "", color: "", price: "" }); hapticLight(); }} data-testid="catalog-clear">Clear</button>
+        </div>
+      )}
+      {sheet && (
+        <Sheet
+          title="Sort & filter"
+          onClose={() => setSheet(false)}
+          testid="filter-sheet"
+          footer={
+            <>
+              {(filtered || sort) && <button type="button" className="ak-btn is-line tap-scale" style={{ width: "auto", padding: "0 20px", flexShrink: 0 }} onClick={() => { setFilter({ size: "", color: "", price: "", sort: "" }); hapticLight(); }}>Reset</button>}
+              <button type="button" className="ak-btn is-ink tap-scale" onClick={() => setSheet(false)} data-testid="filter-done">
+                {list.length - soldN > 0 ? `Show ${list.length - soldN} ${list.length - soldN === 1 ? "piece" : "pieces"}` : "Nothing with these — show anyway"}
+              </button>
+            </>
+          }
+        >
+          <p className="ac-label">Order</p>
+          <div className="ak-ledger" role="radiogroup" aria-label="Order">
+            {SORTS.map((x) => (
+              <button key={x.id || "featured"} type="button" role="radio" aria-checked={x.id === sort} className={`ak-line is-tap ak-pick ${x.id === sort ? "is-on" : ""}`} onClick={() => { if (x.id !== sort) { setFilter({ sort: x.id }); hapticLight(); } }} data-testid={`sort-${x.id || "featured"}`}>
+                <span className="ak-radio" aria-hidden="true" />
+                <span className="ak-line-name">{x.id ? x.label : "The shop's order"}</span>
+              </button>
+            ))}
+          </div>
+          {sizeChips && (<><p className="ac-label">Size</p><div className="ac-wrap" role="group" aria-label="Size">{sizeChips}</div></>)}
+          {(colorOptions.length > 1 || colorF) && (
+            <>
+              <p className="ac-label">Colour</p>
+              <div className="ac-wrap" role="group" aria-label="Colour">
+                {(colorF && !colorOptions.some((o) => o.key === colorF) ? [{ key: colorF, count: 0 }, ...colorOptions] : colorOptions).map(({ key, count }) => {
+                  const on = key === colorF;
+                  const name = COLORS[key]?.label || key;
+                  return (
+                    <button key={key} type="button" className={`cat-chip cat-color tap-scale ${on ? "is-on" : ""}`} aria-pressed={on} aria-label={`${name}, ${count} ${count === 1 ? "piece" : "pieces"}`} onClick={() => { setFilter({ color: on ? "" : key }); hapticLight(); }} data-color={key}>
+                      <span className="cat-swatch" style={{ background: swatchBackground(key) }} aria-hidden="true" />
+                      <span className="font-body">{name}</span>
+                      {count > 0 && <span className="cat-n">{count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {(shownBands.length > 1 || priceF) && (
+            <>
+              <p className="ac-label">Price</p>
+              <div className="ac-wrap" role="group" aria-label="Price">
+                {shownBands.map((b) => {
+                  const on = b.id === priceF;
+                  const count = bandCount(b.id);
+                  return (
+                    <button key={b.id} type="button" className={`cat-chip cat-price tap-scale ${on ? "is-on" : ""}`} aria-pressed={on} aria-label={`${b.label}, ${count} ${count === 1 ? "piece" : "pieces"}`} onClick={() => { setFilter({ price: on ? "" : b.id }); hapticLight(); }} data-price={b.id}>
+                      <span>{b.label}</span>
+                      {count > 0 && <span className="cat-n">{count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <div style={{ height: 14 }} />
+        </Sheet>
+      )}
+    </div>
+  );
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+    <div className={`max-w-6xl mx-auto px-4 sm:px-6 ${isNativeApp ? "pt-3 pb-10" : "py-10"}`}>
+      {isNativeApp ? appTools : (<>
       <h1 className="font-display font-bold text-3xl mb-1">
         {activeCategory === "all" ? "Shop" : label}
       </h1>
@@ -4702,7 +4984,7 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
               {(bands.length > 1 || priceF) && (
                 <div className="cat-sizes cat-group" role="group" aria-label="Show pieces in a price range">
                   <span className="font-body text-xs text-muted mr-1 flex-shrink-0">Price</span>
-                  {bands.map((b) => {
+                  {shownBands.map((b) => {
                     const on = b.id === priceF;
                     const count = bandCount(b.id);
                     return (
@@ -4737,13 +5019,17 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
           </div>
         </div>
       )}
+      </>)}
 
       {loading && products.length === 0 ? (
+        <>
+        {slow && <p className="font-body text-sm text-muted mb-4" role="status">The connection is slow. Still loading the pieces…</p>}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="rounded-2xl glass" style={{ aspectRatio: "4/5", opacity: 0.5 }} />
           ))}
         </div>
+        </>
       ) : error && products.length === 0 ? (
         <div className="py-16 text-center">
           <p className="font-body text-muted text-sm mb-3">Couldn't load products — check your connection.</p>
@@ -4778,7 +5064,7 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
           </div>
 
           {remaining > 0 && (
-            <div className="flex flex-col items-center gap-3 mt-10">
+            <div className="flex flex-col items-center gap-3 mt-10" ref={moreRef}>
               <p className="font-body text-xs text-muted">
                 Showing {visible.length} of {list.length}
               </p>
@@ -4786,7 +5072,7 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
                 onClick={() => setShown((n) => n + PAGE_SIZE)}
                 className="glass glass-btn rounded-full font-body font-medium px-8 py-3 tap-scale flex items-center gap-2"
               >
-                Load {Math.min(remaining, PAGE_SIZE)} more
+                {isNativeApp ? "More pieces" : `Load ${Math.min(remaining, PAGE_SIZE)} more`}
                 <ChevronDown className="w-4 h-4" />
               </button>
             </div>
@@ -4823,6 +5109,7 @@ const SHOE_SIZE_CHART = [
 ];
 
 function SizeGuideModal({ category, onClose }) {
+  useBackClose(onClose);
   const isShoe = /shoe|slipper|sandal|sneaker|boot/i.test(String(category || ""));
   // Esc closes the guide only (not the size sheet under it): heard first, and kept from the sheet
   useEffect(() => {
@@ -4836,7 +5123,7 @@ function SizeGuideModal({ category, onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         className="glass relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6"
-        style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))" }}
+        style={{ paddingBottom: "calc(1.5rem + var(--sab))" }}
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-display font-bold text-lg">Size guide</h2>
@@ -4951,6 +5238,7 @@ function SizeSheet({ product, color, onColor, size, onSize, qty, setQty, onAdd, 
   const available = size ? stockFor(product, color, size) : 0;
   const canAdd = !!size && available > 0;
   const photo = getImagesForColor(product, color)[0]?.url;
+  useBackClose(onClose);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -4978,7 +5266,7 @@ function SizeSheet({ product, color, onColor, size, onSize, qty, setQty, onAdd, 
       <div className="pick-backdrop absolute inset-0" onClick={onClose} />
       <div
         className="pick-sheet relative w-full sm:max-w-md rounded-t-[28px] px-5 pt-2"
-        style={{ paddingBottom: "calc(20px + env(safe-area-inset-bottom, 0px))", transform: dragY ? `translateY(${dragY}px)` : undefined, transition: drag.current ? "none" : "transform 0.25s ease" }}
+        style={{ paddingBottom: "calc(20px + var(--sab))", transform: dragY ? `translateY(${dragY}px)` : undefined, transition: drag.current ? "none" : "transform 0.25s ease" }}
       >
         <div className="flex justify-center pt-1 pb-3 cursor-grab touch-none" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <span style={{ width: 40, height: 5, borderRadius: 5, background: "var(--border)" }} />
@@ -5080,7 +5368,7 @@ function SizeSheet({ product, color, onColor, size, onSize, qty, setQty, onAdd, 
             className="pick-cta glass-btn flex-1 rounded-full font-body font-medium py-4 tap-scale flex items-center justify-center gap-2"
             style={canAdd ? { background: "var(--coral)", color: "#fff" } : { background: "var(--field-bg)", color: "var(--fg-muted)", border: "1px solid var(--border)" }}
           >
-            {canAdd ? (<><ShoppingCart className="w-5 h-5" /> Add to cart · <span className="font-num">{money(effectivePrice(product) * qty)}</span></>) : "Pick a size to add"}
+            {canAdd ? (<><ShoppingBag className="w-5 h-5" /> Add to bag · <span className="font-num">{money(effectivePrice(product) * qty)}</span></>) : "Pick a size to add"}
           </button>
         </div>
       </div>
@@ -5224,6 +5512,9 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   const handleNotifyRestock = async () => {
     if (!isNativeApp) return;
     setNotifyState("loading");
+    // notifications not on yet: this tap is the yes — the phone asks, then the piece goes on the list
+    const on = await enablePush(true);
+    if (on) await waitForPushToken();
     const ok = await subscribeToRestock(apiBase, product.id);
     setNotifyState(ok ? "done" : "unavailable");
   };
@@ -5266,7 +5557,7 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 pb-32" onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}>
+    <div className={`max-w-6xl mx-auto px-4 sm:px-6 ${isNativeApp ? "pt-4 pb-6" : "py-10 pb-32"}`} onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}>
       <div className="grid md:grid-cols-2 gap-10">
         <div className="md:sticky md:top-24 self-start min-w-0">
           <ProductGallery product={product} liked={liked} onToggleLike={toggleLike} activeColor={color} onColor={pickColor} />
@@ -5414,7 +5705,7 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
 
                 <Magnetic strength={10} className="flex-1">
                   <button onClick={handleAdd} className="glass glass-btn w-full rounded-full font-body font-medium py-3 tap-scale flex items-center justify-center gap-2" style={{ background: "var(--coral)", color: "#fff" }}>
-                    {added ? (<><Check className="w-5 h-5" /> Added</>) : (<><ShoppingCart className="w-5 h-5" /> Add to cart</>)}
+                    {added ? (<><Check className="w-5 h-5" /> Added</>) : (<><ShoppingBag className="w-5 h-5" /> Add to bag</>)}
                   </button>
                 </Magnetic>
               </>
@@ -5481,12 +5772,12 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
           transform: "translateX(-50%)",
           width: "calc(100% - 24px)",
           maxWidth: 420,
-          bottom: isNativeApp ? "calc(80px + env(safe-area-inset-bottom) + 0.75rem)" : "1rem",
+          bottom: isNativeApp ? "calc(var(--sab) + 12px)" : "1rem",
         }}
       >
-        <div className="glass rounded-2xl px-4 py-3 flex items-center gap-3 dock-in">
+        <div className="glass rounded-2xl px-4 py-3 flex items-center gap-3 dock-in" data-testid="piece-dock">
           <div className="flex-1 min-w-0">
-            <p className="font-body text-xs text-muted truncate">{product.name}{size && !outOfStock ? ` · ${size}` : ""}</p>
+            <p className="font-body text-xs text-muted truncate">{isNativeApp ? (outOfStock ? "Every size is gone" : `${COLORS[color]?.label || color}${size ? ` · size ${size}` : ""}`) : `${product.name}${size && !outOfStock ? ` · ${size}` : ""}`}</p>
             <p className="font-num text-base">{outOfStock ? "Sold out" : money(effectivePrice(product))}</p>
           </div>
           {outOfStock && isNativeApp ? (
@@ -5497,7 +5788,7 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
               style={{ background: notifyState === "done" ? "var(--teal)" : "var(--fg)", color: "var(--bg)", opacity: notifyState === "loading" ? 0.6 : 1 }}
             >
               {notifyState === "done" ? <Check className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-              {notifyState === "done" ? "Notified" : notifyState === "loading" ? "..." : "Notify me"}
+              {notifyState === "done" ? "We'll tell you" : notifyState === "loading" ? "One sec" : notifyState === "unavailable" ? "Notifications are off" : "Tell me when it's back"}
             </button>
           ) : outOfStock ? (
             <button onClick={askBack} className="rounded-full font-body font-medium px-5 py-2.5 flex items-center gap-2 flex-shrink-0 tap-scale" style={{ border: "1px solid var(--glass-border)" }}>
@@ -5505,8 +5796,8 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
             </button>
           ) : (
             <button onClick={openSheet} className="pick-open glass-btn rounded-full font-body font-medium px-5 py-2.5 tap-scale flex items-center gap-2 flex-shrink-0" style={{ background: "var(--coral)", color: "#fff" }}>
-              {added ? <Check className="w-4 h-4" /> : <ShoppingCart className="w-4 h-4" />}
-              {added ? "Added" : size ? "Add to cart" : "Choose size"}
+              {added ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
+              {added ? "Added" : size ? "Add to bag" : "Choose size"}
             </button>
           )}
         </div>
@@ -5567,8 +5858,18 @@ function welcomeLines(cart, products) {
   return cart.map((i) => { const p = products.find((x) => x.id === i.productId); return { price: i.price, qty: i.qty, onSale: !!(p && isOnSale(p)) }; });
 }
 
-function CartDrawer({ open, onClose, cart, products = [], updateQty, removeFromCart, total, onCheckout }) {
+function CartDrawer({ open, onClose, cart, products = [], updateQty, removeFromCart, total: fullTotal, onCheckout, onShop }) {
   const site = useSiteSettings();
+  // a line that sold out since it went in isn't counted in what there is to pay
+  const stillHere = (item) => {
+    if (!products.length) return true;
+    const p = products.find((x) => x.id === item.productId);
+    return !!p && !p.soldOut && stockFor(p, item.colorKey, item.size) > 0;
+  };
+  const total = cart.some((i) => !stillHere(i)) ? cart.filter(stillHere).reduce((a, i) => a + i.qty * i.price, 0) : fullTotal;
+  const leftOf = (item) => { const p = products.find((x) => x.id === item.productId); return p ? stockFor(p, item.colorKey, item.size) : Infinity; };
+  const [maxed, setMaxed] = useState("");
+  useEffect(() => { if (!open) setMaxed(""); }, [open]);
   const delivery = deliveryFor(site, total);
   const welcome = welcomeOn(welcomeNow(site), welcomeLines(cart, products));
   // a piece that sold out or left the shop since it went in the bag says so here, not at the last step
@@ -5588,24 +5889,26 @@ function CartDrawer({ open, onClose, cart, products = [], updateQty, removeFromC
   }, [open]); // eslint-disable-line
   return (
     <>
-      <div onClick={onClose} className={`fixed inset-0 z-40 transition-opacity ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} style={{ background: "rgba(0,0,0,0.4)", backdropFilter: "blur(2px)" }} />
+      {/* above the app's tab bar (z-40) from the first frame: a tap while the bag slides in lands on this, not on a tab */}
+      <div onClick={onClose} className={`fixed inset-0 z-[45] transition-opacity ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} style={{ background: "rgba(0,0,0,0.4)", backdropFilter: "blur(2px)" }} />
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="Your cart"
+        aria-label="Your bag"
         aria-hidden={!open}
         inert={!open}
-        className="glass fixed right-3 w-[calc(100%-24px)] sm:w-96 z-50 rounded-3xl transition-transform duration-300 flex flex-col"
+        data-testid="cart-drawer"
+        className={`${isNativeApp ? "bag-panel" : "glass"} fixed right-3 w-[calc(100%-24px)] sm:w-96 z-50 rounded-3xl transition-transform duration-300 flex flex-col`}
         style={{
           transform: open ? "translateX(0)" : "translateX(calc(100% + 24px))",
           visibility: open ? "visible" : "hidden",
           transitionProperty: "transform, visibility",
-          top: isNativeApp ? "calc(0.75rem + env(safe-area-inset-top, 0px))" : "0.75rem",
-          bottom: isNativeApp ? "calc(0.75rem + env(safe-area-inset-bottom, 0px))" : "0.75rem",
+          top: isNativeApp ? "calc(0.75rem + var(--sat))" : "0.75rem",
+          bottom: isNativeApp ? "calc(0.75rem + var(--sab))" : "0.75rem",
         }}
       >
         <div className="flex items-center justify-between p-5 border-b" style={{ borderColor: "var(--border)" }}>
-          <h2 className="font-display font-bold text-lg">Your cart</h2>
+          <h2 className="font-display font-bold text-lg">Your bag{cart.length > 0 ? <span className="font-num text-muted font-medium text-sm ml-2">{cart.reduce((a, i) => a + i.qty, 0)}</span> : null}</h2>
           <button onClick={onClose} className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center tap-scale" aria-label="Close">
             <X className="w-5 h-5" />
           </button>
@@ -5615,7 +5918,8 @@ function CartDrawer({ open, onClose, cart, products = [], updateQty, removeFromC
           {cart.length === 0 ? (
             <div className="text-center py-16">
               <ShoppingBag className="w-10 h-10 text-muted mx-auto mb-3" style={{ opacity: 0.3 }} />
-              <p className="font-body text-sm text-muted">Your cart is empty</p>
+              <p className="font-body text-sm text-muted mb-5">Nothing in your bag yet.</p>
+              {onShop && <button onClick={onShop} className="rounded-full font-body text-sm font-semibold px-6 py-3 tap-scale" style={{ background: "var(--fg)", color: "var(--bg)" }} data-testid="cart-shop">See what's in the shop</button>}
             </div>
           ) : (
             cart.map((item) => {
@@ -5631,16 +5935,27 @@ function CartDrawer({ open, onClose, cart, products = [], updateQty, removeFromC
                     ) : (
                       <div className="flex items-center justify-between mt-2">
                         <div className="flex items-center rounded-full" style={{ background: "var(--field-bg)", border: "1px solid var(--border)" }}>
-                          <button onClick={() => (item.qty > 1 ? updateQty(item.key, -1) : removeFromCart(item.key))} className="w-9 h-9 flex items-center justify-center tap-scale" aria-label={item.qty > 1 ? "One less" : "Remove"}>
+                          <button onClick={() => { setMaxed(""); if (item.qty > 1) updateQty(item.key, -1); else removeFromCart(item.key); }} className="w-9 h-9 flex items-center justify-center tap-scale" aria-label={item.qty > 1 ? "One less" : "Remove"}>
                             {item.qty > 1 ? <Minus className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
                           </button>
                           <span className="font-num text-sm w-6 text-center" aria-live="polite">{item.qty}</span>
-                          <button onClick={() => updateQty(item.key, 1)} className="w-9 h-9 flex items-center justify-center tap-scale" aria-label="One more">
+                          <button
+                            onClick={() => { if (item.qty >= leftOf(item)) { setMaxed(item.key); hapticLight(); } else { setMaxed(""); updateQty(item.key, 1); } }}
+                            className="w-9 h-9 flex items-center justify-center tap-scale"
+                            style={item.qty >= leftOf(item) ? { opacity: 0.35 } : undefined}
+                            aria-label="One more"
+                            aria-disabled={item.qty >= leftOf(item)}
+                          >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                         <span className="font-num text-sm">{money(item.price * item.qty)}</span>
                       </div>
+                    )}
+                    {!out && maxed === item.key && (
+                      <p className="font-body text-xs mt-1.5" style={{ color: "var(--coral-text)" }} role="status" data-testid="cart-max">
+                        {item.qty === 1 ? "That's the last one in this size." : `Only ${item.qty} left in this size.`}
+                      </p>
                     )}
                   </div>
                   <button onClick={() => removeFromCart(item.key)} className="w-9 h-9 -mt-1.5 -mr-2 rounded-full flex items-center justify-center text-muted hover:text-coral transition-colors self-start" aria-label={`Remove ${item.name}`}>
@@ -5883,13 +6198,28 @@ function CheckoutView({ cart, products = [], total, onSubmitted, onPaying, goCat
           <input id="co-phone" ref={refs.phone} value={form.phone} onChange={set("phone")} onBlur={() => { if (phoneOk) setForm((f) => ({ ...f, phone: phoneOk.lebanon ? phoneOk.national : phoneOk.pretty })); }} className={fieldCls("phone")} placeholder="03 123 456" type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="next" aria-invalid={bad === "phone"} />
         </Field>
         <Field label="Area" required id="co-area" hint={saida && !freeHere ? `Delivery ${money(site.saidaFee)} in Saida, ${money(site.deliveryFee)} everywhere else in Lebanon` : undefined}>
-          <select id="co-area" ref={refs.area} value={form.area} onChange={set("area")} className={fieldCls("area")} autoComplete="address-level1" aria-invalid={bad === "area"} data-testid="co-area">
-            <option value="" disabled>Choose…</option>
-            {saida && <option value={LOCAL_AREA}>Saida</option>}
-            {LEBANON_GOVERNORATES.map((a) => (
-              <option key={a} value={a}>{saida && a === "South Lebanon" ? "South Lebanon (outside Saida)" : a}</option>
-            ))}
-          </select>
+          {isNativeApp ? (
+            <AreaField
+              id="co-area"
+              inputRef={refs.area}
+              className={fieldCls("area")}
+              invalid={bad === "area"}
+              value={form.area}
+              onChange={(v) => set("area")({ target: { value: v } })}
+              areas={[
+                ...(saida ? [{ value: LOCAL_AREA, label: "Saida", fee: freeHere ? "free" : money(site.saidaFee) }] : []),
+                ...LEBANON_GOVERNORATES.map((a) => ({ value: a, label: saida && a === "South Lebanon" ? "South Lebanon (outside Saida)" : a, fee: freeHere ? "free" : money(site.deliveryFee) })),
+              ]}
+            />
+          ) : (
+            <select id="co-area" ref={refs.area} value={form.area} onChange={set("area")} className={fieldCls("area")} autoComplete="address-level1" aria-invalid={bad === "area"} data-testid="co-area">
+              <option value="" disabled>Choose…</option>
+              {saida && <option value={LOCAL_AREA}>Saida</option>}
+              {LEBANON_GOVERNORATES.map((a) => (
+                <option key={a} value={a}>{saida && a === "South Lebanon" ? "South Lebanon (outside Saida)" : a}</option>
+              ))}
+            </select>
+          )}
         </Field>
         <div>
           <Field label="Address" required id="co-address">
@@ -6045,7 +6375,7 @@ function Field({ label, children, required, id, hint }) {
 /* ============================================================
    CONFIRMATION
    ============================================================ */
-function ConfirmationView({ order, goHome }) {
+function ConfirmationView({ order, goHome, navigate }) {
   useEffect(() => { document.title = `Thank you — ${STORE_NAME}`; }, []);
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-20 text-center">
@@ -6072,12 +6402,17 @@ function ConfirmationView({ order, goHome }) {
               <span className="font-num text-2xl mt-1" style={{ color: "var(--coral-text)" }}>#{order.orderNumber}</span>
             </div>
           )}
-          {order.orderNumber && order.track && !isNativeApp && (
+          {order.orderNumber && order.track && (
             <div className="mb-6 flex flex-col items-center gap-2">
-              <a href={`/order/${order.orderNumber}?t=${encodeURIComponent(order.track)}`} className="glass inline-flex items-center gap-2 rounded-full font-body text-sm font-semibold px-5 py-3 tap-scale" data-testid="thanks-track">
+              <a
+                href={`/order/${order.orderNumber}?t=${encodeURIComponent(order.track)}`}
+                onClick={(e) => { if (navigate) { e.preventDefault(); navigate(`/order/${order.orderNumber}?t=${encodeURIComponent(order.track)}`); } }}
+                className="glass inline-flex items-center gap-2 rounded-full font-body text-sm font-semibold px-5 py-3 tap-scale"
+                data-testid="thanks-track"
+              >
                 <Truck className="w-4 h-4" style={{ color: "var(--coral-text)" }} /> Follow your order
               </a>
-              <span className="font-body text-xs text-muted">Every step comes on WhatsApp too</span>
+              <span className="font-body text-xs text-muted">{isNativeApp ? "It stays under More → Your orders" : "Every step comes on WhatsApp too"}</span>
             </div>
           )}
           {order.waUrl && (
@@ -6106,7 +6441,7 @@ function InAppNotificationBanner({ notification, onTap, onDismiss }) {
   return (
     <div
       className="fixed left-3 right-3 z-[60] search-fade"
-      style={{ top: "calc(0.75rem + env(safe-area-inset-top, 0px))" }}
+      style={{ top: "calc(0.75rem + var(--sat))" }}
     >
       <button
         onClick={() => { onTap(); onDismiss(); }}
@@ -6128,100 +6463,55 @@ function InAppNotificationBanner({ notification, onTap, onDismiss }) {
 }
 
 /* ============================================================
-   WELCOME SHEET — شاشة ترحيب سريعة، مرة وحدة بس (أول تشغيل).
-   بتشرح الميزات الحصرية بالتطبيق قبل ما نسأل عن إذن الإشعارات،
-   حتى المستخدم يفهم القيمة قبل ما يوافق أو يرفض.
-   ============================================================ */
-function WelcomeSheet({ onDismiss }) {
-  const perks = [
-    { Icon: Bell, title: "Be the first to know", desc: "Sales, drops, and restocks — sent straight to you." },
-    { Icon: Flame, title: "App Exclusives", desc: "Prices you won't find on the website — app only." },
-    { Icon: Heart, title: "Keep track of favorites", desc: "Save pieces and pick up right where you left off." },
-  ];
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center">
-      <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.5)" }} />
-      <div
-        className="glass relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6"
-        style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))" }}
-      >
-        <div className="flex flex-col items-center text-center mb-6">
-          <LogoMark variant="compact" className="h-8 w-auto mb-4" />
-          <h2 className="font-display font-bold text-xl">Welcome to the app</h2>
-          <p className="font-body text-sm text-muted mt-1">A few things that only work here</p>
-        </div>
-
-        <div className="space-y-4 mb-6">
-          {perks.map(({ Icon, title, desc }) => (
-            <div key={title} className="flex items-start gap-3">
-              <div className="glass rounded-xl p-2 flex-shrink-0" style={{ background: "rgba(255,69,34,0.12)" }}>
-                <Icon className="w-4 h-4 text-coral" />
-              </div>
-              <div>
-                <p className="font-body text-sm font-medium">{title}</p>
-                <p className="font-body text-xs text-muted mt-0.5 leading-5">{desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <button
-          onClick={onDismiss}
-          className="glass-btn w-full rounded-full font-body font-medium py-3 tap-scale"
-          style={{ background: "var(--coral)", color: "#fff" }}
-        >
-          Let's go
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================
    APP TOP BAR — بديل خفيف للهيدر الكامل، حصري للتطبيق. يظهر بس
    بالصفحات غير الرئيسية (الهوم إلها ترحيبها الخاص، ما بتحتاج
    شريط فوقها). زر رجوع + عنوان الصفحة + سلة صغيرة، وخلص —
    ولا شعار كبير ولا قائمة ولا تبديل ثيم (هدول انتقلوا لمكان تاني).
    ============================================================ */
-function routeTitle(route, currentProduct) {
+function routeTitle(route, currentProduct, orderPlaced) {
   if (route.type === "catalog") {
     if (route.category === "all") return "Shop";
-    return CATEGORIES.find((c) => c.id === route.category)?.label || "Shop";
+    return catLabel(route.category) || "Shop";
   }
-  if (route.type === "favorites") return "Favorites";
-  if (route.type === "exclusives") return "App Exclusives";
-  if (route.type === "privacy") return "Privacy Policy";
-  if (route.type === "sale") return "On Sale";
-  if (route.type === "product") return currentProduct?.name || "";
-  if (route.type === "checkout") return "Checkout";
+  if (route.type === "favorites") return "Saved";
+  if (route.type === "exclusives") return "Only in the app";
+  if (route.type === "privacy") return "Privacy policy";
+  if (route.type === "sale") return "On sale";
+  // the piece's name is the page's own heading: the bar says which section it hangs in
+  if (route.type === "product") return currentProduct ? catLabel(currentProduct.category) : "";
+  if (route.type === "checkout") return orderPlaced ? "Order placed" : "Checkout";
   if (route.type === "review") return "Your review";
+  if (route.type === "more" || route.type === "account") return "More";
+  if (route.type === "order") return route.id ? `Order #${route.id}` : "Your order";
   return "";
 }
 
-function AppTopBar({ title, canGoBack, onBack, cartCount, onCart }) {
+/* Back, the page's name, the search. The bag is in the tabs at the bottom; only where the tabs are away (a piece's
+   page) does it sit up here too. */
+function AppTopBar({ title, canGoBack, onBack, cartCount, onCart, onSearch, showBag }) {
+  const sides = showBag && onSearch ? 88 : 44;
   return (
-    <div className="sticky top-0 z-30 px-3" style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top, 0px))" }}>
-      <div className="glass rounded-2xl flex items-center justify-between px-2 py-2">
-        <button
-          onClick={onBack}
-          className="p-2 tap-scale flex-shrink-0"
-          aria-label="Back"
-          style={{ visibility: canGoBack ? "visible" : "hidden" }}
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h1 className="font-display font-bold text-[15px] truncate px-2 flex-1 text-center">{title}</h1>
-        <button onClick={onCart} className="relative p-2 tap-scale flex-shrink-0" aria-label="Cart">
-          <ShoppingBag className="w-5 h-5" />
-          {cartCount > 0 && (
-            <span
-              className="native-badge absolute top-0.5 right-0.5 bg-coral text-white text-[9px] font-num rounded-full flex items-center justify-center"
-            >
-              {cartCount}
-            </span>
+    <div className="sticky top-0 z-30 px-3" style={{ paddingTop: "calc(0.75rem + var(--sat))" }}>
+      <div className="glass app-topbar rounded-2xl flex items-center justify-between px-1.5">
+        <div className="flex items-center flex-shrink-0" style={{ width: sides }}>
+          <button onClick={onBack} className="app-topbar-btn tap-scale" aria-label="Back" style={{ visibility: canGoBack ? "visible" : "hidden" }}>
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        </div>
+        <p className="font-display font-bold text-[15px] truncate px-1 flex-1 text-center" data-testid="app-title">{title}</p>
+        <div className="flex items-center justify-end flex-shrink-0" style={{ width: sides }}>
+          {onSearch && (
+            <button onClick={onSearch} className="app-topbar-btn tap-scale" aria-label="Search" data-testid="app-search">
+              <Search className="w-5 h-5" />
+            </button>
           )}
-        </button>
+          {showBag && (
+            <button onClick={onCart} className="app-topbar-btn relative tap-scale" aria-label={cartCount ? `Bag, ${cartCount}` : "Bag"} data-testid="app-bag">
+              <ShoppingBag className="w-5 h-5" />
+              {cartCount > 0 && <span className="native-badge absolute top-1 right-0.5 bg-coral text-white text-[10px] font-num rounded-full flex items-center justify-center">{cartCount}</span>}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -6232,12 +6522,23 @@ function AppTopBar({ title, canGoBack, onBack, cartCount, onCart }) {
    الأصلي (شعار + وصف + قائمة فئات نصية) مكرر مع الشريط السفلي
    وبلاطات الفئات يلي أصلاً موجودين — هون بس تذكير بسيط للمساعدة.
    ============================================================ */
-function AppFootnote() {
-  const href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hi ${STORE_NAME}! I have a question`)}`;
+function AppFootnote({ product = null }) {
+  const message = () => {
+    if (!product) return `Hi ${STORE_NAME}! I have a question`;
+    const pick = productPick.id === product.id ? [productPick.color, productPick.size && `size ${productPick.size}`].filter(Boolean).join(", ") : "";
+    return `Hi ${STORE_NAME}! I'm asking about ${product.name} — ${money(effectivePrice(product))}${pick ? ` (${pick})` : ""}\n${SITE_URL}/product/${product.slug}`;
+  };
   return (
-    <div className="px-4 sm:px-6 pb-6 pt-2 text-center">
-      <a href={href} target="_blank" rel="noopener noreferrer" className="font-body text-xs text-muted hover:text-coral transition-colors">
-        Need help? Chat with us on WhatsApp
+    <div className="px-4 sm:px-6 pb-5 pt-3 text-center">
+      <a
+        href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message())}`}
+        onClick={(e) => { e.currentTarget.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message())}`; }}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="app-help tap-scale"
+        data-testid="app-help"
+      >
+        <MessageCircle className="w-4 h-4" /> {product ? "Ask about this piece on WhatsApp" : "A question? WhatsApp us"}
       </a>
     </div>
   );
@@ -6287,13 +6588,15 @@ function PageTransition({ path, direction, children }) {
    ما بيظهر على الموقع نهائياً — بديل التنقّل الشائع بتطبيقات
    التسوق، الأصابع بمتناول أسفل الشاشة بدل ما تمد إيدك للهيدر فوق.
    ============================================================ */
-function BottomTabBar({ activeType, goHome, goCatalog, onSearch, goFavorites, onCart, cartCount, likesCount }) {
+function BottomTabBar({ activeType, goHome, goCatalog, goFavorites, goMore, onCart, cartCount, likesCount }) {
+  // Home · Shop · Saved · Bag · More. The search is at the top of every page (and of Shop, as a field); the bag has
+  // one icon everywhere (the bag), the shop another (the shirt).
   const tabs = [
     { key: "home", label: "Home", Icon: HomeIcon, onPress: goHome, active: activeType === "home" },
-    { key: "shop", label: "Shop", Icon: ShoppingBag, onPress: () => goCatalog("all"), active: activeType === "catalog" },
-    { key: "search", label: "Search", Icon: Search, onPress: onSearch, active: false },
-    { key: "favorites", label: "Favorites", Icon: Heart, onPress: goFavorites, active: activeType === "favorites", badge: likesCount },
-    { key: "cart", label: "Cart", Icon: ShoppingCart, onPress: onCart, active: false, badge: cartCount },
+    { key: "shop", label: "Shop", Icon: Shirt, onPress: () => goCatalog("all"), active: activeType === "catalog" || activeType === "sale" || activeType === "exclusives" },
+    { key: "favorites", label: "Saved", Icon: Heart, onPress: goFavorites, active: activeType === "favorites", badge: likesCount },
+    { key: "cart", label: "Bag", Icon: ShoppingBag, onPress: onCart, active: false, badge: cartCount },
+    { key: "more", label: "More", Icon: Ellipsis, onPress: goMore, active: activeType === "more" || activeType === "privacy" || activeType === "order" || activeType === "account" || activeType === "review" },
   ];
   const activeIndex = tabs.findIndex((t) => t.active);
 
@@ -6303,13 +6606,7 @@ function BottomTabBar({ activeType, goHome, goCatalog, onSearch, goFavorites, on
   };
 
   return (
-    <nav
-      className="native-tab-bar glass fixed left-3 right-3 z-40 flex items-stretch rounded-full"
-      style={{ bottom: "calc(10px + env(safe-area-inset-bottom, 0px))" }}
-    >
-      {/* البلاطة المنزلقة — بديل "liquid glass" الحقيقي بدل خط تحتي رفيع.
-          الحركة عندها overshoot خفيف (cubic-bezier مرن) — إحساس "مطاطي"
-          ناعم بدل ما تقفز بشكل ميكانيكي من تبويب لتاني. */}
+    <nav className="native-tab-bar glass fixed z-40 flex items-stretch rounded-full" style={{ bottom: "calc(10px + var(--sab))" }} aria-label="Sections">
       {activeIndex >= 0 && (
         <span
           aria-hidden="true"
@@ -6330,23 +6627,22 @@ function BottomTabBar({ activeType, goHome, goCatalog, onSearch, goFavorites, on
           onClick={press(onPress)}
           className="relative flex-1 flex flex-col items-center justify-center gap-0.5 tap-scale"
           style={{ paddingTop: 9, paddingBottom: 9, zIndex: 1 }}
-          aria-label={label}
+          aria-label={badge ? `${label}, ${badge}` : label}
+          aria-current={active ? "page" : undefined}
+          data-testid={`tab-${key}`}
         >
-          <span className="relative transition-colors duration-300" style={{ color: active ? "#fff" : "var(--fg-muted)" }}>
-            <Icon className="w-5 h-5" fill={key === "favorites" && active ? "#fff" : "none"} />
+          <span className="relative transition-colors duration-300" style={{ color: active ? "#fff" : "var(--fg)" }}>
+            <Icon className="w-5 h-5" strokeWidth={1.9} fill={key === "favorites" && active ? "#fff" : "none"} />
             {!!badge && (
               <span
-                className="native-badge absolute -top-1.5 -right-2 text-white text-[9px] font-num rounded-full flex items-center justify-center"
+                className="native-badge absolute -top-1.5 -right-2.5 text-white text-[10px] font-num rounded-full flex items-center justify-center"
                 style={{ background: active ? "rgba(255,255,255,0.35)" : "var(--coral)" }}
               >
                 {badge}
               </span>
             )}
           </span>
-          <span
-            className="font-body transition-colors duration-300"
-            style={{ fontSize: 10, color: active ? "#fff" : "var(--fg-muted)" }}
-          >
+          <span className="font-body font-medium transition-colors duration-300" style={{ fontSize: 11, color: active ? "#fff" : "var(--fg-muted)" }}>
             {label}
           </span>
         </button>

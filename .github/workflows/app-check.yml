@@ -1,0 +1,33 @@
+name: App check (test + screens before a release)
+
+# on a branch other than main this checks the app instead: the integration test (a made-up shop), then the app's
+# screens on the live catalogue, put under Releases as "app-preview" to look at before a release
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: kanaan-shop-v3-admin/kanaan-site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build && rm -rf dist/pos
+      - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: node scripts/search.test.mjs
+      - run: CHROME= node scripts/app-smoke.mjs
+      - run: node scripts/app-tour.mjs
+      - name: Put the screens under Releases
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar czf app-preview.tgz tour
+          gh release create app-preview app-preview.tgz --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "App preview: screens before a release" --notes "Working files." \
+            || gh release upload app-preview app-preview.tgz --repo "$GITHUB_REPOSITORY" --clobber

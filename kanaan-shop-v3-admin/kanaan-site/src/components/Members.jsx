@@ -154,7 +154,7 @@ function Sheet({ label, onClose, children, testId }) {
   return (
     <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={label} data-testid={testId}>
       <div className="pick-backdrop absolute inset-0" onClick={onClose} />
-      <div className="pick-sheet mb-sheet relative w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] px-5 pt-4" style={{ paddingBottom: "calc(22px + env(safe-area-inset-bottom, 0px))" }}>
+      <div className="pick-sheet mb-sheet relative w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] px-5 pt-4" style={{ paddingBottom: "calc(22px + var(--sab))" }}>
         <button type="button" onClick={onClose} className="mb-close glass rounded-full p-2 tap-scale" aria-label="Close" data-testid="mb-close"><X size={16} /></button>
         {children}
       </div>
@@ -352,7 +352,10 @@ const openPay = (url) => {
   if (typeof window !== "undefined" && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) window.open(url, "_blank");
   else window.location.assign(url);
 };
-export function TrackPage({ id, t, navigate, api = API }) {
+export function TrackPage({ id, t, navigate, api = API, app = false }) {
+  // the app has no account (My Kanaan is the website's): its orders are kept on the phone, under More
+  const home = app ? "/more" : "/account";
+  const homeWord = app ? "Your orders" : "My Kanaan";
   const [o, setO] = useState(null);
   const [act, setAct] = useState(""); // 'pay' | 'cash' while one is going
   const [actErr, setActErr] = useState("");
@@ -401,7 +404,7 @@ export function TrackPage({ id, t, navigate, api = API }) {
           <span className="mk-oops-ic"><Package size={22} /></span>
           <h1 className="font-display">{o.offline ? "No connection" : "We couldn't find this order"}</h1>
           <p>{o.error}</p>
-          <a className="wp-btn is-ink tap-scale" href="/account" onClick={go("/account")}>Go to My Kanaan</a>
+          <a className="wp-btn is-ink tap-scale" href={home} onClick={go(home)}>{app ? "Your orders" : "Go to My Kanaan"}</a>
         </div>
       </div>
     );
@@ -437,7 +440,7 @@ export function TrackPage({ id, t, navigate, api = API }) {
           </div>
           {actErr && <p className="wp-err" role="alert" data-testid="track-pay-error">{actErr}</p>}
         </section>
-        <TrackItems o={o} go={go} label="To pay with Whish" />
+        <TrackItems o={o} go={go} api={api} label="To pay with Whish" />
         <div className="trk-acts">
           <a className="wp-btn tap-scale" href={ask} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} /> Ask about this order</a>
         </div>
@@ -478,20 +481,20 @@ export function TrackPage({ id, t, navigate, api = API }) {
           )}
         </ol>
       )}
-      <TrackItems o={o} go={go} label={unpaid || cancelled ? "Total" : paid ? "Paid with Whish" : o.stage === "delivered" ? "Paid at the door" : "To pay at the door"} />
+      <TrackItems o={o} go={go} api={api} label={unpaid || cancelled ? "Total" : paid ? "Paid with Whish" : o.stage === "delivered" ? "Paid at the door" : "To pay at the door"} />
       <div className="trk-acts">
         <a className="wp-btn tap-scale" href={ask} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} /> Ask about this order</a>
-        <a className="mk-out-btn tap-scale" href="/account" onClick={go("/account")}><Heart size={15} /> My Kanaan</a>
+        <a className="mk-out-btn tap-scale" href={home} onClick={go(home)}>{app ? <ReceiptText size={15} /> : <Heart size={15} />} {homeWord}</a>
       </div>
     </div>
   );
 }
-function TrackItems({ o, go, label }) {
+function TrackItems({ o, go, label, api = "" }) {
   return (
     <section className="mk-card trk-items">
       {o.items.map((i, n) => (
         <a key={n} className="trk-item" href={`/product/${i.productId}`} onClick={go(`/product/${i.productId}`)}>
-          {i.image ? <img src={i.image} alt="" /> : <span className="mk-piece-ph"><Package size={16} /></span>}
+          {i.image ? <img src={String(i.image).startsWith("/") ? `${api}${i.image}` : i.image} alt="" /> : <span className="mk-piece-ph"><Package size={16} /></span>}
           <span className="trk-item-mid"><b>{i.name}</b><small>{[i.color, i.size && `Size ${i.size}`, i.qty > 1 && `× ${i.qty}`].filter(Boolean).join(" · ")}</small></span>
           <span className="font-num trk-price">{money(i.price * i.qty)}</span>
         </a>

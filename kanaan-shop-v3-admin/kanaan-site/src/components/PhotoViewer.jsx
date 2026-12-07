@@ -261,7 +261,7 @@ export const PHOTO_VIEWER_CSS = `
   .pv { position: fixed; inset: 0; z-index: 90; touch-action: none; user-select: none; -webkit-user-select: none; }
   .pv-bg { position: absolute; inset: 0; background: #0B0B0E; opacity: 0; transition: opacity 0.28s ease; }
   .pv.is-in .pv-bg { opacity: var(--pv-fade, 1); }
-  .pv-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 22px 20px; background: linear-gradient(rgba(11,11,14,0.6), rgba(11,11,14,0)); pointer-events: none; }
+  .pv-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: calc(12px + var(--sat)) 14px 22px 20px; background: linear-gradient(rgba(11,11,14,0.6), rgba(11,11,14,0)); pointer-events: none; }
   .pv-top > * { pointer-events: auto; }
   .pv-count { color: rgba(255,255,255,0.78); font-size: 14px; letter-spacing: 0.04em; }
   .pv-btn { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; color: #fff; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: opacity 0.2s ease, background 0.2s ease; }
@@ -278,10 +278,10 @@ export const PHOTO_VIEWER_CSS = `
   .pv-slide { flex: 0 0 100%; height: 100%; display: grid; place-items: center; overflow: hidden; }
   .pv-slide img { width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; will-change: transform; -webkit-user-drag: none; pointer-events: none; }
   .pv-slide img.is-easing { transition: transform 0.32s cubic-bezier(0.16,1,0.3,1); }
-  .pv-dots { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: center; gap: 7px; z-index: 3; }
+  .pv-dots { position: absolute; left: 0; right: 0; bottom: calc(22px + var(--sab)); display: flex; justify-content: center; gap: 7px; z-index: 3; }
   .pv-dots i { width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.35); transition: width 0.3s cubic-bezier(0.16,1,0.3,1), background 0.3s ease; }
   .pv-dots i.on { width: 20px; background: #fff; }
-  .pv-hint { position: absolute; left: 0; right: 0; bottom: calc(46px + env(safe-area-inset-bottom, 0px)); text-align: center; color: rgba(255,255,255,0.55); font-family: 'Inter', sans-serif; font-size: 12.5px; z-index: 3; pointer-events: none; animation: pvHint 3.2s ease 0.6s both; }
+  .pv-hint { position: absolute; left: 0; right: 0; bottom: calc(46px + var(--sab)); text-align: center; color: rgba(255,255,255,0.55); font-family: 'Inter', sans-serif; font-size: 12.5px; z-index: 3; pointer-events: none; animation: pvHint 3.2s ease 0.6s both; }
   @keyframes pvHint { 0% { opacity: 0; } 15%, 75% { opacity: 1; } 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .pv-bg, .pv-stage, .pv-strip.is-easing, .pv-slide img.is-easing { transition: none; } .pv-hint { animation: none; opacity: 1; } }
 `;

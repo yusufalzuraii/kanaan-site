@@ -70,34 +70,12 @@ export function iconForCategory(category) {
   return "shirt";
 }
 
-/* ---------- auth (stateless signed cookie) ---------- */
-export async function makeToken(password) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode("kanaan-admin-v1"));
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Exported for the login route, which needs the same constant-time
-// comparison for the password itself, not just the session token.
-export function safeEqualPublic(a, b) {
-  return safeEqual(a, b);
-}
-
+/* ---------- keys compared whole ---------- */
 function safeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let r = 0;
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
-}
-
-export async function isAuthed(request, env) {
-  if (!env.ADMIN_PASSWORD) return false;
-  const cookie = request.headers.get("Cookie") || "";
-  const m = cookie.match(/(?:^|;\s*)kanaan_admin=([a-f0-9]+)/);
-  if (!m) return false;
-  const expected = await makeToken(env.ADMIN_PASSWORD);
-  return safeEqual(m[1], expected);
 }
 
 /* Kanaan POS bridge, recovery key: "Authorization: Bearer <POS_SYNC_KEY>" (the setup key made in the program and
@@ -108,14 +86,6 @@ export function posAuthed(request, env) {
   const h = request.headers.get("Authorization") || "";
   const m = h.match(/^Bearer\s+(.+)$/);
   return !!m && safeEqual(m[1].trim(), String(key));
-}
-
-export function cookieHeader(token) {
-  // 30 days
-  return `kanaan_admin=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`;
-}
-export function clearCookieHeader() {
-  return "kanaan_admin=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0";
 }
 
 /* ---------- product shaping ---------- */
@@ -177,7 +147,7 @@ export function rowToProduct(r) {
   };
 }
 
-/* Normalize an incoming product payload from the admin form into DB columns. */
+/* A product as it is sent (by the shop's program) into the table's columns. */
 export function payloadToRow(body, cats) {
   const clean = (s) => String(s == null ? "" : s).trim();
   const list = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((x) => String(x).trim()).filter(Boolean);
@@ -251,44 +221,6 @@ export async function loadStock(env, productIds) {
     }
   }
   return out;
-}
-
-// Replace a product's stock matrix. Preserves `reserved` on rows that still
-// exist, so pending orders aren't lost when the owner edits quantities.
-export async function saveVariants(env, productId, variants) {
-  if (!variants || typeof variants !== "object") return;
-
-  const { results } = await env.DB.prepare(
-    "SELECT color, size, reserved FROM variants WHERE product_id = ?"
-  ).bind(productId).all();
-  const reservedMap = {};
-  for (const r of results || []) reservedMap[`${r.color}|${r.size}`] = Number(r.reserved) || 0;
-
-  await env.DB.prepare("DELETE FROM variants WHERE product_id = ?").bind(productId).run();
-
-  for (const [key, qtyRaw] of Object.entries(variants)) {
-    const [color, size] = String(key).split("|");
-    if (!color || !size) continue;
-    const quantity = Math.max(0, Math.round(Number(qtyRaw) || 0));
-    const reserved = reservedMap[key] || 0;
-    if (quantity === 0 && reserved === 0) continue; // don't store empty rows
-    await env.DB.prepare(
-      "INSERT INTO variants (product_id, color, size, quantity, reserved) VALUES (?,?,?,?,?)"
-    ).bind(productId, color, size, quantity, reserved).run();
-  }
-}
-
-export async function loadVariantsForAdmin(env, productId) {
-  const { results } = await env.DB.prepare(
-    "SELECT color, size, quantity, reserved FROM variants WHERE product_id = ?"
-  ).bind(productId).all();
-  const stock = {};
-  const reserved = {};
-  for (const v of results || []) {
-    stock[`${v.color}|${v.size}`] = Number(v.quantity) || 0;
-    reserved[`${v.color}|${v.size}`] = Number(v.reserved) || 0;
-  }
-  return { stock, reserved };
 }
 
 /* ============================================================
@@ -427,13 +359,11 @@ export async function deleteUploadedImage(env, url) {
 /* ============================================================
    RATE LIMITING
    ------------------------------------------------------------
-   Every public endpoint that writes to the database was previously
-   unlimited. That's two real problems:
-
-     1. /api/orders — a script could fire hundreds of fake orders and
-        reserve the entire catalogue for 24 hours, so real shoppers see
-        a shop where everything is "sold out". No hacking required.
-     2. /api/admin/login — unlimited password guesses.
+   Every public address that writes to the database has a ceiling.
+   Without one, a script could fire hundreds of fake orders and reserve
+   the entire catalogue for 24 hours, so real shoppers would see a shop
+   where everything is "sold out"; and the codes and keys (setting up a
+   device, pairing one) could be tried without end.
 
    This uses the D1 database that's already there rather than adding a
    KV namespace, so there's nothing new to configure in Cloudflare.
@@ -510,31 +440,6 @@ export function tooManyRequests(retryAfter, message) {
   );
 }
 
-/* Load the stock matrix for MANY products in one query.
-   The admin product list used to call loadVariantsForAdmin() once per
-   product — 50 products meant 51 sequential round trips before the page
-   could render. This does it in a single query instead. */
-export async function loadVariantsForProducts(env, productIds) {
-  const out = {};
-  if (!productIds || productIds.length === 0) return out;
-  for (const id of productIds) out[id] = { stock: {}, reserved: {} };
-
-  // D1 caps how many parameters one statement can bind, so chunk it.
-  for (let i = 0; i < productIds.length; i += 40) {
-    const chunk = productIds.slice(i, i + 40);
-    const placeholders = chunk.map(() => "?").join(",");
-    const { results } = await env.DB.prepare(
-      `SELECT product_id, color, size, quantity, reserved FROM variants WHERE product_id IN (${placeholders})`
-    ).bind(...chunk).all();
-    for (const v of results || []) {
-      const key = `${v.color}|${v.size}`;
-      out[v.product_id].stock[key] = Number(v.quantity) || 0;
-      out[v.product_id].reserved[key] = Number(v.reserved) || 0;
-    }
-  }
-  return out;
-}
-
 /* ============================================================
    INDEXNOW — telling search engines the moment something changes
    ------------------------------------------------------------
@@ -556,7 +461,7 @@ export function pingIndexNow(urls) {
   const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
   if (list.length === 0) return;
   try {
-    // Deliberately not awaited — the admin shouldn't wait on an external
+    // Deliberately not awaited — saving shouldn't wait on an external
     // service to finish saving.
     fetch("https://api.indexnow.org/indexnow", {
       method: "POST",

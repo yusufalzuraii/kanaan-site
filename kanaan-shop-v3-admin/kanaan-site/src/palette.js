@@ -1,16 +1,14 @@
 /* ============================================================
    KANAAN SHOP — COLOUR PALETTE
    ------------------------------------------------------------
-   One source of truth, imported by both the shop (App.jsx) and
-   the admin panel (Admin.jsx).
+   One source of truth for the shop's colours (App.jsx).
 
    Rules for editing:
    - NEVER rename or delete an existing key. Products in the
      database refer to these keys; removing one would blank out
      that product's colour.
    - Adding new colours is always safe.
-   - `group` decides where the colour appears in the admin picker.
-     "basic" colours are shown first, the rest are grouped below.
+   - `group` sorts the colours: "basic" ones first, the rest below.
    ============================================================ */
 
 export const COLOR_GROUPS = [
@@ -154,12 +152,4 @@ export function swatchBackground(key) {
 
 export function colorLabel(key) {
   return COLORS[key]?.label || key;
-}
-
-// Colours grouped for the admin picker, basics first.
-export function groupedColors() {
-  return COLOR_GROUPS.map((g) => ({
-    ...g,
-    keys: COLOR_KEYS.filter((k) => COLORS[k].group === g.id),
-  })).filter((g) => g.keys.length > 0);
 }

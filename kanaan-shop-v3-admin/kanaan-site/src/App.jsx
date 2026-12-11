@@ -46,12 +46,6 @@ import {
   User,
   Banknote,
 } from "lucide-react";
-/* The admin panel is a third of the front-end code — product editor,
-   stock grid, order management, image optimizer — and no
-   shopper will ever open it. Importing it lazily puts it in its own file
-   that only downloads when someone actually visits /admin, so every
-   visitor stops paying to carry it around. */
-const Admin = React.lazy(() => import("./Admin.jsx"));
 /* The website's homepage: the Kanaan shop in 3D, walked into as you
    scroll (and /lab, the same page with a switch between the three
    directions that were tried). Loaded with the app itself, not on demand,
@@ -159,8 +153,7 @@ const SUBCATEGORIES = {
 const subsFor = (cat) => SUBCATEGORIES[cat] || [];
 const subLabel = (cat, sub) => subsFor(cat).find((s) => s.id === sub)?.label || sub;
 
-// The full palette lives in src/palette.js so the shop and the admin
-// panel can never drift apart.
+// The full palette lives in src/palette.js: one list for every page.
 const FALLBACK_COLORS = PALETTE;
 
 function slugify(str) {
@@ -369,7 +362,6 @@ function useRouter() {
 
 function parseRoute(path) {
   if (path === "/") return { type: "home" };
-  if (path.startsWith("/admin")) return { type: "admin" };
   if (path === "/sale") return { type: "sale" };
   if (path === "/favorites") return { type: "favorites" };
   if (path === "/exclusives") return { type: "exclusives" };
@@ -2291,7 +2283,7 @@ function KanaanShop() {
   const [path, navigate, navDirection, canGoBack] = useRouter();
   const route = parseRoute(path);
   useEffect(() => {
-    if (route.type === "admin" || route.type === "review" || route.type === "order" || route.type === "account") return; // private pages: not in the visits
+    if (route.type === "review" || route.type === "order" || route.type === "account") return; // private pages: not in the visits
     startInsight({ base: apiBase, app: isNativeApp });
     insightView(path);
     if (route.type === "checkout") insight("checkout", { q: cartCount, v: cartTotal });
@@ -2404,9 +2396,7 @@ function KanaanShop() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Persist the cart + likes in the browser's localStorage so they survive
-  // page reloads on the live site. (The earlier window.storage API only
-  // existed inside the AI preview sandbox and did nothing once deployed.)
+  // The bag and the likes are kept on this device, so they are still there after a reload.
   useEffect(() => {
     try {
       const savedCart = localStorage.getItem("kanaan-cart");
@@ -2659,28 +2649,6 @@ function KanaanShop() {
     if (currentProduct && seenProduct.current !== currentProduct.id) { seenProduct.current = currentProduct.id; insightPiece(currentProduct.id); insight("product", { id: currentProduct.id, v: effectivePrice(currentProduct) }); }
     if (!currentProduct) seenProduct.current = "";
   }, [currentProduct && currentProduct.id]);
-
-  if (route.type === "admin") {
-    return (
-      <div data-theme={theme} className="min-h-screen bg-app text-fg font-body">
-        <GlobalStyles />
-        {/* Shown for the moment the admin bundle is downloading — only
-            ever seen once, then it's cached by the browser. */}
-        <React.Suspense
-          fallback={
-            <div className="min-h-screen flex items-center justify-center">
-              <div className="flex flex-col items-center gap-3">
-                <div className="admin-spinner" />
-                <p className="font-body text-sm text-muted">Opening admin…</p>
-              </div>
-            </div>
-          }
-        >
-          <Admin onExit={goHome} />
-        </React.Suspense>
-      </div>
-    );
-  }
 
   return (
     <ProductsContext.Provider value={products}>
@@ -3247,18 +3215,6 @@ function GlobalStyles() {
       ${REVIEWS_CSS}
       ${MEMBERS_CSS}
 
-      /* Loading ring for the admin panel while its bundle downloads.
-         Plain CSS rather than a lucide icon on purpose — the icon set
-         itself lives in the main bundle, and this needs to render before
-         anything from the lazy chunk has arrived. */
-      @keyframes adminSpin { to { transform: rotate(360deg); } }
-      .admin-spinner {
-        width: 26px; height: 26px; border-radius: 9999px;
-        border: 2.5px solid var(--border);
-        border-top-color: var(--coral);
-        animation: adminSpin 0.7s linear infinite;
-      }
-
       /* ============================================================
          HOMEPAGE MOTION
          ------------------------------------------------------------
@@ -3537,7 +3493,6 @@ function GlobalStyles() {
         .pick-backdrop, .pick-sheet, .pick-size, .pick-size.is-on, .size-nudge,
         .mesh-blob, .hero-fade-1, .hero-fade-2, .hero-fade-3, .hero-fade-4, .dock-in, .fab-pulse::before, .search-fade, .search-rise, .sale-glow, .promise-divider, .skeleton::after, .marquee-track, .photo-settle, .swipe-hint, .hero-float, .page-in, .count-landed { animation: none !important; }
         .kinetic-line > span { animation: none !important; transform: none !important; }
-        .admin-spinner { animation-duration: 2s; }
         .promise-chip, .promise-chip::after { animation: none !important; }
         .promise-chip { opacity: 1 !important; }
         .promise-divider { opacity: 1 !important; }

@@ -14,7 +14,7 @@ export async function onRequestGet(context) {
     await ensureSchema(env);
     const [summary, reviews] = await Promise.all([summaryOf(env, id), approvedOf(env, id, 60)]);
     return json({ summary, reviews });
-  } catch (e) {
-    return json({ summary: { avg: 0, count: 0, fit: { small: 0, true: 0, large: 0 } }, reviews: [], error: String((e && e.message) || e) });
+  } catch {
+    return json({ summary: { avg: 0, count: 0, fit: { small: 0, true: 0, large: 0 } }, reviews: [] });
   }
 }

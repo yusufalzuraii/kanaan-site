@@ -7,11 +7,9 @@
    At zero the shutter rolls up by itself, the shop shows through,
    and the site opens — for everyone, with nothing to redeploy.
 
-   The small padlock on the shutter's bottom rail takes the staff
-   code: the right one rolls the shutter up on that device and keeps
-   it open there. ?shut shows this page again (to look at it).
-   A curtain, not a safe: the site's code is public, so this hides the
-   shop for a launch; it does not protect anything.
+   A curtain, not a safe: it hides the shop for a launch. What it stands
+   for is kept by the site itself, which takes no order while it is shut.
+   Nothing in the browser lifts it.
 
    Shut by hand (Kanaan POS → Website → Site → The website, setting
    `shut`): the same shutter with words in the holes instead of the time,
@@ -19,8 +17,8 @@
    itself within half a minute. Orders from the website are refused
    meanwhile (functions/api/orders.js).
 
-   Not shut: the shop's own phone app (/pos is a separate page), the
-   old admin (/admin) and the Android / iPhone apps.
+   Not shut: the shop's own phone app (/pos is a separate page) and the
+   Android / iPhone apps.
    ============================================================ */
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -30,16 +28,12 @@ import LOGO_FULL from "../assets/logo-full.webp";
 
 // the moment the doors open (Beirut time): exactly two days after the work was finished
 export const OPENS_AT = Date.parse("2026-11-01T15:03:00+02:00");
-const KEY = "kanaan-preview";
 const WHATSAPP = "96181445681";
-// the staff code, not written out as it is
-const fits = (s) => { let x = 5381; for (const c of `kanaan:${s}`) x = ((x * 33) ^ c.charCodeAt(0)) >>> 0; return x === 2540877310; };
 
 const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
-const staffHere = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 const counting = () => Date.now() < OPENS_AT;
-const exempt = () => { try { return isNativeApp || window.location.pathname.startsWith("/admin"); } catch { return false; } };
+const exempt = () => isNativeApp;
 const forcedShut = () => false;
 
 /* Shut (this page), opening (the shutter going up over the site), dropping (coming down over it) or open. Decided at
@@ -50,14 +44,13 @@ export function ShopGate({ children }) {
   const [state, setState] = useState(() => {
     if (exempt()) return "open";
     if (forcedShut()) return "shut";
-    if (staffHere()) return "open";
     if (counting()) return "shut";
     return getSettings().shut ? "shut" : "open";
   });
   const [shut, setShut] = useState(() => getSettings().shut || null);
   const stateRef = useRef(state); stateRef.current = state;
   const check = async () => {
-    if (exempt() || staffHere() || forcedShut()) return;
+    if (exempt() || forcedShut()) return;
     let r = null;
     try { r = await (await fetch("/api/state", { cache: "no-store" })).json(); } catch { return; }
     const now = r && r.shut ? r.shut : null;
@@ -76,10 +69,9 @@ export function ShopGate({ children }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // the products came with the settings and say it is shut now: the shutter comes down over the page
   useEffect(() => {
-    if (settings.shut && stateRef.current === "open" && !exempt() && !staffHere()) { setShut(settings.shut); setState("dropping"); }
+    if (settings.shut && stateRef.current === "open" && !exempt()) { setShut(settings.shut); setState("dropping"); }
   }, [settings.shut]); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = (staff) => {
-    if (staff) { try { localStorage.setItem(KEY, "1"); } catch { /* this visit only */ } }
+  const open = () => {
     try {
       const u = new URL(window.location.href);
       if (u.searchParams.has("shut")) { u.searchParams.delete("shut"); window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash); }
@@ -222,13 +214,9 @@ function drawShutter(canvas, w, h, text, night) {
 function ShopShut({ opening, dropping = false, words = null, shut = null, onOpen, onGone, onDown }) {
   const [now, setNow] = useState(() => Date.now());
   const [night] = useState(() => isNight());
-  const [asking, setAsking] = useState(false);
-  const [code, setCode] = useState("");
-  const [wrong, setWrong] = useState(0);
   const [labelsAt, setLabelsAt] = useState(null);
   const shutter = useRef(null);
   const canvas = useRef(null);
-  const input = useRef(null);
   const left = timeLeft(OPENS_AT - now);
   const text = words || `${pad(left.h)}:${pad(left.m)}:${pad(left.s)}`;
 
@@ -245,7 +233,7 @@ function ShopShut({ opening, dropping = false, words = null, shut = null, onOpen
     const t = setInterval(() => {
       const n = Date.now();
       setNow(n);
-      if (n >= OPENS_AT) onOpen(false);
+      if (n >= OPENS_AT) onOpen();
     }, 1000);
     return () => clearInterval(t);
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -277,16 +265,6 @@ function ShopShut({ opening, dropping = false, words = null, shut = null, onOpen
     return () => clearTimeout(t);
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ask = () => { setAsking(true); setCode(""); setTimeout(() => input.current && input.current.focus(), 60); };
-  const typed = (v) => {
-    const d = v.replace(/\D/g, "").slice(0, 4);
-    setCode(d);
-    if (d.length === 4) {
-      if (fits(d)) { try { navigator.vibrate && navigator.vibrate(18); } catch { /* fine */ } setAsking(false); input.current && input.current.blur(); onOpen(true); }
-      else { setWrong((n) => n + 1); try { navigator.vibrate && navigator.vibrate([30, 40, 30]); } catch { /* fine */ } setTimeout(() => setCode(""), 420); }
-    }
-  };
-
   const opensOn = (() => {
     try {
       return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Beirut" }).format(new Date(OPENS_AT)).replace(" at ", ", ");
@@ -308,9 +286,9 @@ function ShopShut({ opening, dropping = false, words = null, shut = null, onOpen
             {!words && <p className="ss-units" style={labelsAt ? { top: labelsAt.below + Math.max(2, labelsAt.p * 0.3) } : undefined} aria-hidden="true"><span>hours</span><span>minutes</span><span>seconds</span></p>}
             <span className="sr-only" aria-live="polite">{words ? "The website is closed for now" : `${left.h} hours and ${left.m} minutes left`}</span>
             <div className="ss-rail">
-              <button type="button" className="ss-lock" onClick={ask} aria-label="Staff code" data-testid="shop-shut-lock">
+              <span className="ss-lock" aria-hidden="true">
                 <svg viewBox="0 0 24 30" width="16" height="20" aria-hidden="true"><path d="M7 13V9a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" strokeWidth="2.4" /><rect x="3.5" y="13" width="17" height="14" rx="3" fill="currentColor" /><circle cx="12" cy="19.5" r="1.8" fill="rgba(255,255,255,.55)" /></svg>
-              </button>
+              </span>
             </div>
           </div>
           <div className="ss-box" aria-hidden="true" />
@@ -334,17 +312,6 @@ function ShopShut({ opening, dropping = false, words = null, shut = null, onOpen
         </div>
       </div>
 
-      {asking && (
-        <div className="ss-ask" onClick={() => setAsking(false)}>
-          <div className="ss-ask-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Staff code">
-            <p>Staff code</p>
-            <label key={wrong} className={`ss-pins ${wrong ? "is-wrong" : ""}`}>
-              {[0, 1, 2, 3].map((i) => <i key={i} className={code.length > i ? "on" : ""} />)}
-              <input ref={input} value={code} onChange={(e) => typed(e.target.value)} inputMode="numeric" pattern="[0-9]*" autoComplete="off" maxLength={4} aria-label="Staff code" data-testid="shop-shut-code" />
-            </label>
-          </div>
-        </div>
-      )}
     </div>,
     document.body
   );
@@ -389,7 +356,6 @@ const SHOP_SHUT_CSS = `
   .ss-rail { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: linear-gradient(180deg, #3A3D44, #1D1F24); display: grid; place-items: center; }
   .ss-rail::before { content: ''; position: absolute; left: 50%; top: 6px; width: 64px; height: 4px; margin-left: -32px; border-radius: 3px; background: rgba(255,255,255,.18); }
   .ss-lock { position: relative; top: -12px; width: 30px; height: 34px; display: grid; place-items: center; color: #2A2C31; background: linear-gradient(180deg, #C9CCD2, #8E939B); border-radius: 7px; box-shadow: 0 3px 8px rgba(0,0,0,.35); opacity: .9; }
-  .ss-lock:focus-visible { outline: 2px solid #FF4522; outline-offset: 2px; }
 
   /* the pavement: what is happening, and how to reach the shop */
   .ss-street { flex: 0 0 auto; padding: clamp(18px, 3vh, 30px) 16px calc(clamp(18px, 3vh, 34px) + env(safe-area-inset-bottom, 0px)); text-align: center; background: linear-gradient(180deg, #CFCBC4, #E4E1DC 18%); color: #14141A; }
@@ -403,18 +369,6 @@ const SHOP_SHUT_CSS = `
   .ss-btn.is-primary { background: #FF4522; border-color: rgba(255,255,255,.35); color: #fff; }
   .ss.is-opening .ss-street, .ss.is-opening .ss-fascia, .ss.is-opening .ss-canopy, .ss.is-opening .ss-building { transition: opacity .6s ease 1.6s; opacity: 0; }
 
-  /* the staff code */
-  .ss-ask { position: absolute; inset: 0; z-index: 5; background: rgba(10,10,14,.45); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: grid; place-items: center; padding: 16px; animation: ssIn .25s ease both; }
-  .ss-ask-card { width: min(300px, 100%); padding: 22px 20px 24px; border-radius: 26px; text-align: center; background: rgba(255,255,255,.88); border: 1px solid rgba(255,255,255,.95); box-shadow: 0 24px 60px rgba(0,0,0,.35); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); color: #14141A; }
-  .ss-ask-card p { margin: 0 0 14px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px; }
-  .ss-pins { position: relative; display: flex; justify-content: center; gap: 14px; cursor: text; }
-  .ss-pins i { width: 46px; height: 54px; border-radius: 14px; background: rgba(20,20,26,.06); border: 1px solid rgba(20,20,26,.1); position: relative; }
-  .ss-pins i.on::after { content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #14141A; animation: ssPop .2s ease both; }
-  .ss-pins input { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
-  .ss-pins.is-wrong { animation: ssShake .42s ease; }
   @keyframes ssIn { from { opacity: 0; } }
-  @keyframes ssPop { from { transform: scale(.3); } }
-  @keyframes ssShake { 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
-  @media (prefers-reduced-motion: reduce) { .ss-ask, .ss-pins i.on::after, .ss-pins.is-wrong { animation: none; } }
   @media (min-width: 900px) { .ss-door { margin: 0 64px; } }
 `;

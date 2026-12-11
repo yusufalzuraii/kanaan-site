@@ -13,8 +13,7 @@
                sections as a ledger with their newest piece and a count
      shop    — the shop in Saida: its real front, open now, delivery; the
                sections walked as photo tiles of what is in them now
-   /applab shows them side by side with a switch (noindex), on the live
-   catalogue. The chosen one becomes NativeHomeView.
+   The chosen one is NativeHomeView.
    No emoji, no greeting, no counters at zero, no icon in a coloured square.
    ============================================================ */
 import React, { useMemo, useState } from "react";
@@ -449,32 +448,6 @@ export function AppHome({ which = "kanaan", products, kit, nav, likes, toggleLik
   );
 }
 
-/** /applab — the three, a switch between them, in a phone-wide column. */
-export function AppHomeLab(props) {
-  const [which, setWhich] = useState(() => {
-    try { return new URLSearchParams(window.location.search).get("v") || "kanaan"; } catch { return "kanaan"; }
-  });
-  const pick = (id) => {
-    setWhich(id);
-    try { const u = new URL(window.location.href); u.searchParams.set("v", id); window.history.replaceState(window.history.state, "", u); } catch { /* fine */ }
-    window.scrollTo(0, 0);
-  };
-  return (
-    <div className="ah-lab">
-      <div className="ah-lab-bar glass" role="tablist">
-        {APP_HOMES.map((h, i) => (
-          <button key={h.id} role="tab" aria-selected={which === h.id} className={which === h.id ? "is-on" : ""} onClick={() => pick(h.id)}>
-            <span>{i + 1}</span>{h.label}
-          </button>
-        ))}
-      </div>
-      <div className="ah-lab-phone">
-        <AppHome which={which} {...props} />
-      </div>
-    </div>
-  );
-}
-
 const AH_CSS = `
 .ah { padding: 0 0 24px; color: var(--fg); }
 .ah img { color: transparent; overflow: hidden; }
@@ -612,13 +585,4 @@ const AH_CSS = `
 @media (prefers-reduced-motion: no-preference) { .ah-wait span, .ah-wait i { animation: ahPulse 1.4s ease-in-out infinite alternate; } }
 @keyframes ahPulse { from { opacity: .55; } to { opacity: 1; } }
 
-/* the lab */
-.ah-lab { max-width: 440px; margin: 0 auto; padding: 10px 0 40px; }
-.ah-lab-bar { position: sticky; top: calc(var(--header-h, 64px) + 6px); z-index: 30; display: flex; gap: 4px; margin: 0 12px 14px; padding: 4px; border-radius: 999px; }
-.ah-lab-bar button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 13.5px; font-weight: 600; color: var(--fg-muted); }
-.ah-lab-bar button span { font-family: 'Space Grotesk', sans-serif; font-size: 12px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--border); color: var(--fg); }
-.ah-lab-bar button.is-on { background: var(--fg); color: var(--bg); }
-.ah-lab-bar button.is-on span { background: var(--coral); color: #fff; }
-.ah-lab-phone { border-radius: 32px; }
-@media (min-width: 520px) { .ah-lab-phone { border: 1px solid var(--border); padding-top: 6px; background: var(--bg); overflow: hidden; } }
 `;

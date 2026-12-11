@@ -18,7 +18,6 @@
 # client-side routes need the fallback:
 #
 #   /checkout        cart and delivery form
-#   /admin           admin panel
 #   /privacy         privacy policy
 #   /sale            sale listing
 #
@@ -27,8 +26,6 @@
 #   /sitemap.xml     /feed.xml       /img/*  /api/*
 
 /checkout    /index.html   200
-/admin       /index.html   200
-/admin/*     /index.html   200
 /privacy     /index.html   200
 /sale        /index.html   200
 /favorites   /index.html   200

@@ -1,7 +1,8 @@
 name: Store pictures (raw app screens)
 
-# Run by hand (Actions → Run workflow): takes the app's screens from the live shop at a phone's size
-# and puts them under Releases ("store-shots"), to compose the Google Play / App Store pictures from.
+# Run by hand (Actions → Run workflow): builds the app's screens for a browser tab (a build made only for this,
+# never the website's own), takes them at a phone's size with the live catalogue, and puts them under Releases
+# ("store-shots"), to compose the Google Play / App Store pictures from.
 on:
   workflow_dispatch:
 
@@ -18,8 +19,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
-      - run: node scripts/store-shots.mjs
+      - name: Build the app's screens for a browser tab
+        env:
+          VITE_APP_PREVIEW: "1"
+        run: npx vite build
+      - name: Take the screens
+        run: |
+          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
+          node scripts/store-shots.mjs
       - name: Put the screens under Releases
         env:
           GH_TOKEN: ${{ github.token }}

@@ -43,7 +43,7 @@ export async function embedCatalog(html, env, payloadPromise) {
     if (!env.DB || !/<\/body>/i.test(html)) return html;
     const data = await (payloadPromise || catalogPayload(env));
     const text = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-    return html.replace(/<\/body>/i, `<script id="kanaan-catalog" type="application/json">${text}</script>\n</body>`);
+    return html.replace(/<\/body>/i, () => `<script id="kanaan-catalog" type="application/json">${text}</script>\n</body>`); // a function: "$&" in a name stays as it is
   } catch {
     return html;
   }

@@ -55,7 +55,7 @@ const hasStore = (os) => os === "android" || (os === "ios" && !!IOS_APP_ID);
 export function AppBanner({ path = "/" }) {
   const [os] = useState(devicePlatform);
   const [closed, setClosed] = useState(() => !isForced() && closedLately());
-  const busy = /^\/(checkout|order|admin|account|review|lab|applab)/.test(path);
+  const busy = /^\/(checkout|order|account|review)/.test(path);
   if (isNativeApp || !hasStore(os) || closed || busy) return null;
   const quiet = () => { try { localStorage.setItem(CLOSED_KEY, String(Date.now())); } catch { /* private mode */ } };
   const close = () => { quiet(); setClosed(true); };

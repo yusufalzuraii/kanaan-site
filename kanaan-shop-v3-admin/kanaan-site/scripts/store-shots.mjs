@@ -1,15 +1,18 @@
-/* The raw screens for the Google Play / App Store pictures: the app's own screens (the "kanaan-app-preview" tab flag,
-   src/native.js) on the live catalogue, at a phone's size and 3x. Run by .github/workflows/store-shots.yml; the
-   pictures themselves are composed from these. Nothing is ordered and the visit isn't counted (kanaan-staff). */
+/* The raw screens for the Google Play / App Store pictures: the app's own screens in a browser tab, on the live
+   catalogue, at a phone's size and 3x. The website itself has no switch for this: the screens come from a build made
+   for the pictures (VITE_APP_PREVIEW=1 npx vite build, then npx vite preview), which asks the live shop for its
+   pieces the way the app does. Run by .github/workflows/store-shots.yml; the pictures themselves are composed from
+   these. Nothing is ordered and the visit isn't counted (kanaan-staff). */
 import { chromium } from "playwright";
 import fs from "node:fs";
 
-const SITE = process.env.SITE || "https://kanaanshop.com";
+const SITE = process.env.SITE || "http://localhost:4173"; // the build made for the pictures
+const SHOP = process.env.SHOP || "https://kanaanshop.com"; // the live catalogue
 const OUT = process.env.OUT || "shots";
 fs.mkdirSync(OUT, { recursive: true });
 const log = (...a) => console.log(...a);
 
-const api = await fetch(`${SITE}/api/products`, { headers: { "X-Kanaan-Client": "app" } }).then((r) => r.json());
+const api = await fetch(`${SHOP}/api/products`, { headers: { "X-Kanaan-Client": "app" } }).then((r) => r.json());
 const live = api.products.filter((p) => p.active !== false && !p.soldOut);
 const pick = (cat, n = 0) => live.filter((p) => p.category === cat)[n];
 const likes = [pick("jackets"), pick("hoodies"), pick("shoes", 1), pick("knitwear")].filter(Boolean).map((p) => p.id);
@@ -28,7 +31,6 @@ const ctx = await browser.newContext({
 });
 await ctx.addInitScript((seed) => {
   try {
-    sessionStorage.setItem("kanaan-app-preview", "1");
     localStorage.setItem("kanaan-welcome-seen", "1");
     localStorage.setItem("kanaan-staff", "1");
     if (!localStorage.getItem("kanaan-shots-seeded")) {

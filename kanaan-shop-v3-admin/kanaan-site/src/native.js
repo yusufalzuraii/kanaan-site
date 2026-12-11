@@ -12,9 +12,9 @@ import { Capacitor } from "@capacitor/core";
 
 // true بس جوا تطبيق أندرويد/آيفون المبني، false على أي متصفح
 // (بما فيه لما تفتح نفس الموقع من متصفح الموبايل نفسه)
-// (one exception, for the shop's own use: a browser tab where sessionStorage "kanaan-app-preview" is "1" shows the
-// app's screens too — that is how the Google Play / App Store pictures are taken from the live catalogue)
-const appPreview = (() => { try { return sessionStorage.getItem("kanaan-app-preview") === "1"; } catch { return false; } })();
+// (one exception: a build made on purpose for the Google Play / App Store pictures — VITE_APP_PREVIEW=1, never the
+// website's own build — shows the app's screens in a browser tab; scripts/store-shots.mjs)
+const appPreview = import.meta.env.VITE_APP_PREVIEW === "1";
 export const isNativeApp = Capacitor.isNativePlatform() || appPreview;
 const PUSH_TOKEN_KEY = "kanaan-push-token";
 
@@ -505,7 +505,7 @@ export async function subscribeToRestock(apiBaseUrl, productId) {
 /* ----------------------------------------------------------
    "تحديث متوفر" — بيقارن رقم نسخة أندرويد المثبتة فعلياً (من
    Capacitor نفسه، مش رقم مكتوب يدوياً بالكود — هيك ما فيه خطر
-   يصير الرقمين غير متزامنين) مع آخر رقم حطيته بـ/admin. لو
+   يصير الرقمين غير متزامنين) مع آخر رقم حطيته ببرنامج المحل. لو
    المثبت أقدم، بترجع true فتظهر الواجهة بانر "نسخة جديدة متوفرة".
    ---------------------------------------------------------- */
 export async function checkAppUpdate(apiBaseUrl) {

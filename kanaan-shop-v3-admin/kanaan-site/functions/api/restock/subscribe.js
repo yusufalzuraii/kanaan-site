@@ -6,6 +6,8 @@ import { json, rateLimit, tooManyRequests } from "../../_shared/util.js";
    "Notify me"، ومنسجّل ربط بين توكن جهازو والمنتج. لما يرجع
    يتوفر، بنبعتلو إشعار ومنمسح الاشتراك (استخدام مرة وحدة).
    ============================================================ */
+const TOKEN_RX = /^[A-Za-z0-9_:.\-+/=]{20,500}$/;
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   if (!env.DB) return json({ error: "Database not configured." }, 500);
@@ -20,9 +22,11 @@ export async function onRequestPost(context) {
 
   const productId = String(body.productId || "").trim();
   const token = String(body.token || "").trim();
-  if (!productId || !token || token.length > 500) {
+  if (!productId || productId.length > 120 || !TOKEN_RX.test(token)) {
     return json({ error: "Missing product or device token." }, 400);
   }
+  const piece = await env.DB.prepare("SELECT id FROM products WHERE id = ? AND active = 1").bind(productId).first();
+  if (!piece) return json({ error: "That piece isn't on the site." }, 404);
 
   const id = crypto.randomUUID();
   await env.DB.prepare(

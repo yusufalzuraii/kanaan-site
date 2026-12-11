@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { copyFileSync, existsSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 
 /* An address the shop doesn't have (an old link, a typo) answers "not
@@ -59,8 +60,36 @@ const noNotes = () => ({
   },
 })
 
+/* A page of the shop runs its own scripts and nothing else (the rule is in public/_headers). The two pieces of
+   script written inside pages are named there by their fingerprints, worked out here so they can't drift apart:
+   the one in the page shell (it sets the saved theme before the first paint) and the one line on the photos the
+   server writes (functions/_shared/ssr.js: the full photo when the small one fails). Anything else written into a
+   page — by a hole nobody found yet, an extension, a network in the middle — does not run. */
+const pageRules = () => {
+  let out = ''
+  return {
+  name: 'kanaan-page-rules',
+  apply: 'build',
+  configResolved(config) { out = resolve(config.root, config.build.outDir) },
+  closeBundle() {
+    const dist = out || resolve(process.cwd(), 'dist')
+    const page = resolve(dist, 'index.html')
+    const rules = resolve(dist, '_headers')
+    if (!existsSync(page) || !existsSync(rules)) return
+    const print = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`
+    const own = [...readFileSync(page, 'utf8').matchAll(/<script(?![^>]*\bsrc=)(?![^>]*\btype="application\/(?:ld\+)?json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => print(m[1]))
+    const ssr = resolve(process.cwd(), 'functions/_shared/ssr.js')
+    const lines = existsSync(ssr) ? [...new Set([...readFileSync(ssr, 'utf8').matchAll(/ onerror="([^"]+)"/g)].map((m) => m[1]))].map(print) : []
+    const named = [...own, ...(lines.length ? ["'unsafe-hashes'", ...lines] : [])].join(' ')
+    const text = readFileSync(rules, 'utf8')
+    if (!text.includes('__PAGE_SCRIPTS__')) throw new Error('public/_headers: __PAGE_SCRIPTS__ is missing')
+    writeFileSync(rules, text.split('__PAGE_SCRIPTS__').join(named))
+  },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  plugins: [react(), noNotes(), notFoundPage(), stageFile()],
+  plugins: [react(), noNotes(), notFoundPage(), stageFile(), pageRules()],
   resolve: { alias: command === 'build' && ENGINE === 'preact' ? preact : [] },
 }))

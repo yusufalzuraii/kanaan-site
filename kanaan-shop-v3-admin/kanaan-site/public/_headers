@@ -4,7 +4,7 @@
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
-  Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' __PAGE_SCRIPTS__ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; media-src 'self' data: blob:; worker-src 'self' blob:; frame-src https://www.google.com; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 
 /assets/*
@@ -23,12 +23,10 @@
   ! Cache-Control
   Cache-Control: public, max-age=86400
 
-
 /pos/*
   X-Robots-Tag: noindex, nofollow
-
-/admin/*
-  X-Robots-Tag: noindex, nofollow
+  ! Content-Security-Policy
+  Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'
 
 /pos/assets/*
   ! Cache-Control
@@ -38,9 +36,6 @@
   ! Cache-Control
   Cache-Control: no-cache
   Service-Worker-Allowed: /pos/
-
-/pos/*
-  X-Robots-Tag: noindex
 
 /store/*
   Access-Control-Allow-Origin: *

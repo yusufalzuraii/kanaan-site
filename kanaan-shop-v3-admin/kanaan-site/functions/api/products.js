@@ -15,7 +15,7 @@ export async function onRequestGet(context) {
   try {
     const { at: _at, ...data } = await catalogPayload(env, { app: isAppClient });
     return json(data, 200, { "Cache-Control": "no-store" });
-  } catch (err) {
-    return json({ products: [], error: String((err && err.message) || err) }, 200);
+  } catch {
+    return json({ products: [], error: "unavailable" }, 200);
   }
 }

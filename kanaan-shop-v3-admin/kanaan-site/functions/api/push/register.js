@@ -7,6 +7,9 @@ import { json, rateLimit, tooManyRequests } from "../../_shared/util.js";
    من جديد (احتياطاً، بما إنو توكن الجهاز ممكن يتغيّر). عام —
    ما بيحتاج تسجيل دخول، لأنو أي زبون بيقدر يوافق على الإشعارات.
    ============================================================ */
+// a phone's notification key as Google and Apple make them: letters, digits and a few signs
+const TOKEN_RX = /^[A-Za-z0-9_:.\-+/=]{20,500}$/;
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   if (!env.DB) return json({ error: "Database not configured." }, 500);
@@ -21,8 +24,8 @@ export async function onRequestPost(context) {
   try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
 
   const token = String(body.token || "").trim();
-  const platform = String(body.platform || "android").trim().slice(0, 20) || "android";
-  if (!token || token.length > 500) return json({ error: "Missing or invalid token." }, 400);
+  const platform = ["android", "ios"].includes(body.platform) ? body.platform : "android";
+  if (!TOKEN_RX.test(token)) return json({ error: "Missing or invalid token." }, 400);
 
   const now = Date.now();
   await env.DB.prepare(

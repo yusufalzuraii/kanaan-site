@@ -38,9 +38,8 @@ export default function StoreStage({ mode = "walk", theme = "light", tier = "hig
       return undefined;
     }
     storeRef.current = store;
-    // a page opened with ?tier= (the owner checking a device, our tests)
-    // can reach the store from its canvas
-    const debug = /[?&]tier=/.test(window.location.search);
+    // while developing (never in the built site) the store can be reached from its canvas
+    const debug = import.meta.env.DEV;
     if (debug) canvas.kanaanStore = store;
     if (latest.current.tags) store.setTags(latest.current.tags);
     if (latest.current.windowSlots) store.setWindow(latest.current.windowSlots);

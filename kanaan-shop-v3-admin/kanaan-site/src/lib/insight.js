@@ -153,7 +153,7 @@ export function startInsight({ base = "", app = false } = {}) {
   cfg = { base, app };
   try {
     const path = window.location.pathname;
-    if (isStaff() || path.startsWith("/admin") || path.startsWith("/pos") || navigator.webdriver && !window.__kanaanInsightTest) { off = true; return; }
+    if (isStaff() || path.startsWith("/pos") || navigator.webdriver && !window.__kanaanInsightTest) { off = true; return; }
   } catch { off = true; return; }
   lastInput = tickAt = Date.now();
   const input = () => { lastInput = Date.now(); };

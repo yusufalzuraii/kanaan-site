@@ -323,6 +323,18 @@ export async function getBase(db, bucket, id) {
 
 /* ---------- one router for /api/hub/* (Pages Function [[path]].js calls this) ---------- */
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+/* The setup key and the pairing code are the only calls a stranger can make: 10 tries per address in 15 minutes
+   (the website's own rate_limits table; a hub tested without it has no limit). */
+async function fewTries(siteDb, request, what) {
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown'; const now = Date.now(); const win = 15 * 60000;
+    const row = await siteDb.prepare(`INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?)
+      ON CONFLICT(key) DO UPDATE SET count = CASE WHEN ? - window_start >= ? THEN 1 ELSE count + 1 END,
+        window_start = CASE WHEN ? - window_start >= ? THEN ? ELSE window_start END RETURNING count`).bind(`hub-${what}:${ip}`, now, now, win, now, win, now).first();
+    return !row || Number(row.count) <= 10;
+  } catch { return true; }
+}
+
 export async function handle(request, env, path) {
   const db = env.POS_DB;
   try {
@@ -330,8 +342,10 @@ export async function handle(request, env, path) {
     await ensureHub(db);
     const method = request.method;
     const url = new URL(request.url);
-    if (path === 'setup' && method === 'POST') return json(await setup(db, env, await request.json()));
-    if (path === 'pair' && method === 'POST') return json(await pairFinish(db, await request.json()));
+    if ((path === 'setup' || path === 'pair') && method === 'POST') {
+      if (env.DB && !(await fewTries(env.DB, request, path))) throw new HubError('Too many tries. Wait a quarter of an hour and try again.', 429);
+      return json(path === 'setup' ? await setup(db, env, await request.json()) : await pairFinish(db, await request.json()));
+    }
     if (path === 'hello' && method === 'GET') return json({ ok: true, hub: 1, ready: !!env.POS_SYNC_KEY, backups: !!env.POS_BACKUPS, time: Date.now() });
     const dev = await deviceFor(db, request);
     if (path === 'push' && method === 'POST') {
@@ -361,6 +375,6 @@ export async function handle(request, env, path) {
     throw new HubError('Not found', 404);
   } catch (e) {
     const status = e instanceof HubError ? e.status : 500;
-    return json({ error: e instanceof HubError ? e.message : `Cloud error: ${e && e.message ? e.message : e}` }, status);
+    return json({ error: e instanceof HubError ? e.message : 'Cloud error. Try again in a moment.' }, status);
   }
 }

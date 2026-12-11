@@ -337,20 +337,9 @@ function useIsTall() {
 export default function HomeLab({ home = false, products, loading, goCatalog, goSale, openProduct, likes, toggleLike, appExclusiveCount = 0 }) {
   const { theme } = useApp();
   const tall = useIsTall();
-  // ?tier=high|mid|static lets the owner (and our tests) see a given
-  // version on any device; normally the device decides
-  const [tier] = useState(() => {
-    try {
-      const t = new URLSearchParams(window.location.search).get("tier");
-      if (t === "high" || t === "mid" || t === "static") return t;
-    } catch { /* fall through */ }
-    return detectTier();
-  });
-  const forced = useMemo(() => {
-    try { return new URLSearchParams(window.location.search).get("v"); } catch { return null; }
-  }, []);
-  // the homepage is always the walk; only /lab can switch
-  const [variant, setVariant] = useState(() => (!home && (forced === "facade" || forced === "lite") ? forced : "walk"));
+  const [tier] = useState(detectTier);
+  // the homepage is always the walk
+  const variant = "walk";
   const canDo3D = tier === "high" || tier === "mid";
   const mode = canDo3D ? variant : "lite";
 
@@ -415,7 +404,6 @@ export default function HomeLab({ home = false, products, loading, goCatalog, go
         <AppTeaser appExclusiveCount={appExclusiveCount} />
       </div>
 
-      {!home && <LabSwitcher variant={variant} setVariant={setVariant} canDo3D={canDo3D} />}
     </div>
   );
 }
@@ -913,35 +901,6 @@ function Promises() {
         <li><RotateCcw className="w-5 h-5" /> <span>{site.exchangeDays > 0 ? `Exchange within ${site.exchangeDays} days` : "Try it on at the shop in Saida"}</span></li>
       </ul>
     </section>
-  );
-}
-
-/* The owner's switch between the three directions. Lab only. */
-function LabSwitcher({ variant, setVariant, canDo3D }) {
-  const opts = [
-    ["walk", "Walk in"],
-    ["facade", "Storefront"],
-    ["lite", "Light"],
-  ];
-  return (
-    <div className="lab-switch glass" role="group" aria-label="Homepage preview">
-      {opts.map(([id, label]) => (
-        <button
-          key={id}
-          onClick={() => {
-            setVariant(id);
-            // in the address at once (the effect that also does it runs after the next frame, which a busy 3D page delays)
-            try { const u = new URL(window.location.href); u.searchParams.set("v", id); window.history.replaceState(window.history.state, "", u.pathname + u.search); } catch { /* fine */ }
-            window.scrollTo(0, 0);
-          }}
-          aria-pressed={variant === id}
-          disabled={!canDo3D && id !== "lite"}
-          className={variant === id ? "is-on" : ""}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }
 

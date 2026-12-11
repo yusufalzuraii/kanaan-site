@@ -32,6 +32,7 @@ export async function onRequest(context) {
   const response = await next();
   const headers = new Headers(response.headers);
   headers.set("Access-Control-Allow-Origin", "*");
+  headers.set("X-Content-Type-Options", "nosniff");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

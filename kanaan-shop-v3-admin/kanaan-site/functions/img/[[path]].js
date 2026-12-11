@@ -5,7 +5,7 @@ export async function onRequestGet(context) {
   if (!env.BUCKET) return new Response("Not configured", { status: 500 });
 
   const key = Array.isArray(params.path) ? params.path.join("/") : String(params.path || "");
-  if (!key) return notFound();
+  if (!key || key.length > 200 || key.includes("..") || !/^[\w\-./]+\.(jpe?g|png|webp|gif)$/i.test(key)) return notFound();
 
   let obj = await env.BUCKET.get(key);
 
@@ -31,6 +31,7 @@ export async function onRequestGet(context) {
   const headers = new Headers();
   headers.set("Content-Type", (obj.httpMetadata && obj.httpMetadata.contentType) || "image/jpeg");
   headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  headers.set("X-Content-Type-Options", "nosniff");
   if (obj.httpEtag) headers.set("ETag", obj.httpEtag);
   return new Response(obj.body, { headers });
 }

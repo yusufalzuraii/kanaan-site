@@ -41,18 +41,12 @@ const QUIET_MS = 30 * 24 * 3600 * 1000;
     the page, for this tab only: the owner checks the Android strip from his iPhone with it. */
 export function devicePlatform() {
   if (typeof navigator === "undefined") return "desktop";
-  try {
-    const q = new URLSearchParams(window.location.search).get("appbanner");
-    if (q) sessionStorage.setItem("kanaan-appbanner", q);
-    const forced = sessionStorage.getItem("kanaan-appbanner");
-    if (forced === "android" || forced === "ios" || forced === "desktop") return forced;
-  } catch { /* private mode */ }
   const ua = navigator.userAgent || "";
   if (/Android/i.test(ua)) return "android";
   if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "ios";
   return "desktop";
 }
-const isForced = () => { try { return !!sessionStorage.getItem("kanaan-appbanner"); } catch { return false; } };
+const isForced = () => false;
 const closedLately = () => { try { const t = Number(localStorage.getItem(CLOSED_KEY) || 0); return t > 0 && Date.now() - t < QUIET_MS; } catch { return false; } };
 const storeFor = (os, where) => (os === "ios" ? appStoreUrl() : playUrl(where));
 const hasStore = (os) => os === "android" || (os === "ios" && !!IOS_APP_ID);

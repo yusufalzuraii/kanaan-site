@@ -40,7 +40,7 @@ const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion:
 const staffHere = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 const counting = () => Date.now() < OPENS_AT;
 const exempt = () => { try { return isNativeApp || window.location.pathname.startsWith("/admin"); } catch { return false; } };
-const forcedShut = () => { try { return new URLSearchParams(window.location.search).has("shut"); } catch { return false; } };
+const forcedShut = () => false;
 
 /* Shut (this page), opening (the shutter going up over the site), dropping (coming down over it) or open. Decided at
    the start from what this device knew last time, then from the site itself (/api/state), and again every 30 s while

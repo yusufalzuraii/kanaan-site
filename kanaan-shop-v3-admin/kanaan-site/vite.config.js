@@ -44,8 +44,23 @@ const preact = [
   { find: /^react$/, replacement: 'preact/compat' },
 ]
 
+/* What a browser receives carries no notes: the comments of the page shell and those written inside the styles
+   (they sit in strings, so the minifier leaves them) are taken out when the site is built. */
+const NOTE = /\/\*[ \-][^*`{}]{2,600}?[ \-]\*\//g
+const noNotes = () => ({
+  name: 'kanaan-no-notes',
+  apply: 'build',
+  transformIndexHtml: { order: 'post', handler: (html) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n') },
+  generateBundle(_, bundle) {
+    for (const c of Object.values(bundle)) {
+      if (c.type === 'chunk') c.code = c.code.replace(NOTE, '')
+      else if (c.type === 'asset' && /\.css$/.test(c.fileName) && typeof c.source === 'string') c.source = c.source.replace(/\/\*[\s\S]*?\*\//g, '')
+    }
+  },
+})
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  plugins: [react(), notFoundPage(), stageFile()],
+  plugins: [react(), noNotes(), notFoundPage(), stageFile()],
   resolve: { alias: command === 'build' && ENGINE === 'preact' ? preact : [] },
 }))

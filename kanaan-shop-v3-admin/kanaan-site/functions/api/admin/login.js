@@ -22,6 +22,10 @@ export async function onRequestPost(context) {
     );
   }
 
+  // guesses from many addresses at once: 40 wrong-or-right tries an hour for the whole world, then the door waits
+  const all = await rateLimit(new Request(request.url, { headers: { "CF-Connecting-IP": "everyone" } }), env, "login-all", 40, 60 * 60 * 1000);
+  if (!all.allowed) return tooManyRequests(all.retryAfter, "Sign-in is paused for a while. Try again later.");
+
   let body = {};
   try { body = await request.json(); } catch { /* ignore */ }
   const password = String(body.password || "");

@@ -109,7 +109,7 @@ export async function onRequestPost(context) {
   const placeholders = uniqueIds.map(() => "?").join(",");
 
   const { results: productRows } = await env.DB.prepare(
-    `SELECT id, name, price, badge, discount, sold_out, active FROM products WHERE id IN (${placeholders})`
+    `SELECT id, name, price, badge, discount, sold_out, active, sizes, colors FROM products WHERE id IN (${placeholders})`
   ).bind(...uniqueIds).all();
   const productById = new Map((productRows || []).map((p) => [p.id, p]));
 
@@ -128,6 +128,9 @@ export async function onRequestPost(context) {
     const p = productById.get(w.productId);
     if (!p || !p.active) return json({ error: `A piece in your cart is no longer available${p ? ` (${p.name})` : ""}. Please remove it and try again.`, productId: w.productId }, 409);
     if (p.sold_out) return json({ error: `${p.name} is sold out.`, productId: w.productId }, 409);
+    // only a size and a colour this piece really has (a piece whose stock is counted is held to its stock rows below)
+    const has = (list, v) => { const a = String(list || "").split(",").map((x) => x.trim()).filter(Boolean); return a.length === 0 ? v === "" || /^[\w .\-/]{1,20}$/.test(v) : a.includes(v); };
+    if (!tracked.has(w.productId) && (!has(p.sizes, w.size) || !has(p.colors, w.colorKey))) return json({ error: `That size or colour of ${p.name} isn't available. Please choose it again on the piece's page.`, productId: w.productId }, 409);
 
     const base = Math.round(Number(p.price) || 0);
     const disc = p.badge === "sale" ? Number(p.discount) || 0 : 0;
@@ -135,7 +138,7 @@ export async function onRequestPost(context) {
 
     items.push({
       productId: w.productId, name: p.name, colorKey: w.colorKey,
-      color: w.color || w.colorKey, size: w.size, qty: w.qty, price,
+      color: /^[\p{L}\p{N} .\-/]{1,40}$/u.test(w.color) ? w.color : w.colorKey, size: w.size, qty: w.qty, price,
       ...(disc > 0 && price < base ? { was: base, off: disc } : {}), // a piece with its own offer (the welcome offer leaves it)
     });
     subtotal += price * w.qty;

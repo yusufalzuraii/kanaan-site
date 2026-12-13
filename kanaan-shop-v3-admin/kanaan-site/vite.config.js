@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { checkPosRules } from './scripts/check-pos-rules.mjs'
 
 /* An address the shop doesn't have (an old link, a typo) answers "not
    found" (404) — still with the shop itself on the page, so the shopper can
@@ -88,8 +89,21 @@ const pageRules = () => {
   }
 }
 
+/* Kanaan POS on the phone is served from this site (/pos/). A change to the site's rules must never take away
+   what it needs (its camera for the scanner, its own scripts and workers): checked at the end of every build —
+   a build that would break it fails, and the live site stays (scripts/check-pos-rules.mjs). */
+const posRules = () => {
+  let out = ''
+  return {
+    name: 'kanaan-pos-rules',
+    apply: 'build',
+    configResolved(config) { out = resolve(config.root, config.build.outDir) },
+    closeBundle() { checkPosRules(out || resolve(process.cwd(), 'dist')) },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  plugins: [react(), noNotes(), notFoundPage(), stageFile(), pageRules()],
+  plugins: [react(), noNotes(), notFoundPage(), stageFile(), pageRules(), posRules()],
   resolve: { alias: command === 'build' && ENGINE === 'preact' ? preact : [] },
 }))

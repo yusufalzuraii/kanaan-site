@@ -234,6 +234,10 @@ export async function push(db, dev, rowsText, { app = '', whatsapp } = {}) {
   if (typeof rowsText !== 'string' || !rowsText.startsWith('[')) throw new HubError('Bad rows');
   if (rowsText.length > LIMITS.pushBytes) throw new HubError('Too many changes in one go', 413);
   const now = Date.now();
+  // 2.6.0: "the newest change wins" must not be won by a device whose clock runs ahead: a change can never be later
+  // than the hub's own clock (+1 minute for the road). The devices also time their changes by the hub's clock (the
+  // answers of push and pull carry `time`), so a clock that is wrong by hours no longer decides anything.
+  const cap = now + 60000;
   const res = await db.batch([
     db.prepare("UPDATE hub_meta SET v = v + (SELECT COUNT(*) FROM json_each(?1)) WHERE k = 'v'").bind(rowsText),
     db.prepare(`INSERT INTO hub_rows (t, pk, d, v, dev, at, pt, ca)
@@ -241,9 +245,9 @@ export async function push(db, dev, rowsText, { app = '', whatsapp } = {}) {
                CASE WHEN json_type(j.value, '$.p') = 'object' THEN json_extract(j.value, '$.p')
                     WHEN json_type(j.value, '$.d') = 'object' THEN json_extract(j.value, '$.d') ELSE NULL END,
                (SELECT v FROM hub_meta WHERE k = 'v') - (SELECT COUNT(*) FROM json_each(?1)) + j.key + 1, ?2,
-               CAST(json_extract(j.value, '$.at') AS INTEGER),
+               MIN(CAST(json_extract(j.value, '$.at') AS INTEGER), ?3),
                CASE WHEN json_type(j.value, '$.p') = 'object' THEN 1 ELSE 0 END,
-               CASE WHEN json_type(j.value, '$.p') = 'object' THEN (SELECT json_group_object(q.key, CAST(json_extract(j.value, '$.at') AS INTEGER)) FROM json_each(j.value, '$.p') q) ELSE NULL END
+               CASE WHEN json_type(j.value, '$.p') = 'object' THEN (SELECT json_group_object(q.key, MIN(CAST(json_extract(j.value, '$.at') AS INTEGER), ?3)) FROM json_each(j.value, '$.p') q) ELSE NULL END
         FROM json_each(?1) j
         WHERE json_type(j.value, '$.t') = 'text' AND json_type(j.value, '$.k') = 'text' AND json_type(j.value, '$.at') = 'integer'
         ON CONFLICT (t, pk) DO UPDATE SET
@@ -257,14 +261,14 @@ export async function push(db, dev, rowsText, { app = '', whatsapp } = {}) {
           dev = CASE WHEN excluded.pt = 1 AND hub_rows.dev <> excluded.dev THEN -1 ELSE excluded.dev END,
           v = excluded.v,
           at = CASE WHEN excluded.pt = 1 THEN hub_rows.at ELSE excluded.at END
-        WHERE (excluded.pt = 1 AND hub_rows.d IS NOT NULL) OR (excluded.pt = 0 AND (excluded.d IS NULL OR excluded.at >= hub_rows.at))`).bind(rowsText, dev.no),
+        WHERE (excluded.pt = 1 AND hub_rows.d IS NOT NULL) OR (excluded.pt = 0 AND (excluded.d IS NULL OR excluded.at >= hub_rows.at))`).bind(rowsText, dev.no, cap),
     db.prepare(`UPDATE hub_devices SET last_seen = ?, pushed = pushed + (SELECT COUNT(*) FROM json_each(?)), app = CASE WHEN ? = '' THEN app ELSE ? END,
         whatsapp = COALESCE(?, whatsapp) WHERE no = ?`).bind(now, rowsText, app, app, whatsapp === undefined ? null : whatsapp ? 1 : 0, dev.no),
     db.prepare("SELECT v FROM hub_meta WHERE k = 'v'"),
   ]);
   const written = (res[1].meta && res[1].meta.changes) || 0;
   const v = res[3].results[0].v;
-  return { ok: true, v, written };
+  return { ok: true, v, written, time: now };
 }
 /**
  * Everything after `since` that other devices wrote, oldest first. `next` is where to continue: when fewer rows
@@ -285,7 +289,7 @@ export async function pull(db, dev, since, limit = LIMITS.pullRows) {
   const more = all.length === limit;
   const next = more ? all[all.length - 1].v : top;
   const cmds = (res[3] && res[3].results && res[3].results[0] && res[3].results[0].n) || 0;
-  return { rows: all.filter((r) => r.dev !== dev.no), next, more, top, cmds };
+  return { rows: all.filter((r) => r.dev !== dev.no), next, more, top, cmds, time: Date.now() };
 }
 export async function status(db) {
   const v = (await db.prepare("SELECT v FROM hub_meta WHERE k = 'v'").first()).v;

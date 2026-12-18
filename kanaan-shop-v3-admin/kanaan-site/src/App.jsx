@@ -41,6 +41,7 @@ import {
   Bell,
   Flame,
   Home as HomeIcon,
+  SlidersHorizontal,
   Expand,
   Gift,
   User,
@@ -1285,7 +1286,7 @@ function ProductGallery({ product, liked, onToggleLike, activeColor, onColor }) 
               alt={product.name}
               fetchPriority="high"
               decoding="async"
-              className="absolute inset-0 w-full h-full kanaan-sharpen"
+              className="absolute inset-0 w-full h-full kanaan-sharpen pg-in"
               style={{ objectFit: "cover", opacity: sharp[activeSrc] ? 1 : 0 }}
               onLoad={() => setSharp((m) => (m[activeSrc] ? m : { ...m, [activeSrc]: true }))}
               onError={(e) => { if (e.currentTarget.src !== new URL(activeSrc, location.href).href) e.currentTarget.src = activeSrc; else setBroken((b) => ({ ...b, [activeSrc]: true })); }}
@@ -1297,15 +1298,25 @@ function ProductGallery({ product, liked, onToggleLike, activeColor, onColor }) 
             <IconFor type={product.icon || iconForCategory(product.category)} className="w-24 h-24" style={{ color: "rgba(255,255,255,0.5)" }} />
           </>
         )}
+        {/* one short line per photo along the top, a wider gap where the next colour's photos begin: how many there
+            are and where you are, without a strip to drag sideways */}
+        {images.length > 1 && activeSrc && (
+          <div className="pg-bars" data-testid="photo-bars" onClick={(e) => e.stopPropagation()}>
+            {images.map((src, i) => broken[src] ? null : (
+              <button key={src} type="button" className={`pg-bar ${idx === i ? "is-on" : ""} ${many && i > 0 && shots[i].color !== shots[i - 1].color ? "is-new" : ""}`} onClick={() => show(i)}
+                aria-label={`Photo ${i + 1} of ${images.length}${shots[i].color && COLORS[shots[i].color] ? `, ${COLORS[shots[i].color].label}` : ""}`} aria-current={idx === i ? "true" : undefined} data-color={shots[i].color || ""}><i /></button>
+            ))}
+          </div>
+        )}
         {product.badge && (
-          <div className="absolute top-3 right-3">
+          <div className={`absolute right-3 ${images.length > 1 ? "top-7" : "top-3"}`}>
             <GlassChip tone={product.badge === "sale" ? "coral" : "teal"}>
               {product.badge === "sale" ? `−${product.discount}%` : "New"}
             </GlassChip>
           </div>
         )}
         {(product.soldOut || !productHasStock(product)) && <SoldOutBadge />}
-        <div className="absolute top-3 left-3">
+        <div className={`absolute left-3 ${images.length > 1 ? "top-7" : "top-3"}`}>
           <LikeButton liked={liked} onToggle={onToggleLike} size="lg" />
         </div>
         {/* which colour this photo shows (a piece in more than one colour) */}
@@ -1333,12 +1344,11 @@ function ProductGallery({ product, liked, onToggleLike, activeColor, onColor }) 
       )}
 
       {images.length > 1 && (
-        <div className="flex gap-2 mt-3 overflow-x-auto pb-1 max-w-full" style={{ WebkitOverflowScrolling: "touch" }} data-testid="photo-thumbs">
+        <div className="hidden md:flex flex-wrap gap-2 mt-3 max-w-full" data-testid="photo-thumbs">
           {images.map((src, i) =>
             broken[src] ? null : (
               <button
                 key={src}
-                ref={idx === i ? (el) => { if (el && el.scrollIntoView && el.parentElement && (el.offsetLeft < el.parentElement.scrollLeft || el.offsetLeft + el.offsetWidth > el.parentElement.scrollLeft + el.parentElement.clientWidth)) el.parentElement.scrollTo({ left: el.offsetLeft - 8, behavior: "smooth" }); } : undefined}
                 onClick={() => show(i)}
                 className="relative flex-shrink-0 rounded-xl overflow-hidden tap-scale"
                 style={{
@@ -3178,6 +3188,33 @@ function GlobalStyles() {
       .cat-chip.is-on .cat-n { color: var(--bg); opacity: 0.75; }
       .cat-clear { margin-left: 10px; font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 500; color: var(--coral-text); text-decoration: underline; text-underline-offset: 3px; }
       .cat-order { display: flex; flex-direction: column-reverse; gap: 10px; }
+      /* the footer */
+      .ft-shop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+      @media (min-width: 640px) { .ft-shop { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .ft-touch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      @media (max-width: 420px) { .ft-arrow { display: none; } }
+      /* the catalogue on a phone: sections, one Filter button, the count */
+      .cat-sections { display: flex; flex-wrap: wrap; gap: 8px; }
+      .cat-sec { font-family: 'Inter', sans-serif; font-size: 14px; padding: 8px 16px; border-radius: 999px; }
+      .cat-sec.is-more { background: transparent; border: 1px dashed var(--border); color: var(--fg-muted); }
+      @media (max-width: 767px) { .cat-sections { gap: 6px; } .cat-sec { font-size: 13.5px; padding: 7px 13px; } }
+      .cat-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .cat-bar > p { text-align: right; min-width: 0; }
+      .cat-filter { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px; border-radius: 999px; background: var(--fg); color: var(--bg); font-family: 'Inter', sans-serif; font-size: 14px; font-weight: 500; }
+      .cat-filter-n { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--coral); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+      .cat-sheet { display: flex; flex-direction: column; max-height: 84vh; }
+      .cat-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 10px; }
+      .cat-sheet-body { overflow-y: auto; padding: 4px 20px 16px; }
+      .cat-sheet-label { font-family: 'Inter', sans-serif; font-size: 12px; color: var(--fg-muted); margin: 6px 0 8px; }
+      /* in the sheet nothing is dragged sideways: every choice wraps onto the next line under its own label */
+      .cat-wrap { margin-top: 18px; display: flex; flex-direction: column; gap: 18px; }
+      .cat-wrap .cat-sizes { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+      .cat-wrap .cat-sizes > span:first-child { flex: 0 0 100%; margin: 0 0 2px; }
+      .cat-wrap .cat-more { gap: 18px; margin: 0; }
+      .cat-wrap > * { margin-bottom: 0 !important; }
+      .cat-sheet-foot { display: flex; gap: 10px; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+      .cat-sheet-clear { flex: none; height: 50px; padding: 0 16px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 14px; color: var(--fg-muted); border: 1px solid var(--border); }
+      .cat-sheet-go { flex: 1; height: 50px; border-radius: 999px; background: var(--coral); color: #fff; font-family: 'Inter', sans-serif; font-size: 15px; font-weight: 600; }
       @media (min-width: 640px) { .cat-order { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; } }
       .sort-toggle { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); align-items: center; height: 40px; padding: 4px; border-radius: 999px; }
       @media (min-width: 640px) { .sort-toggle { width: 380px; flex-shrink: 0; } }
@@ -3395,6 +3432,22 @@ function GlobalStyles() {
       .hd.is-over header { background: color-mix(in srgb, var(--bg-soft) 86%, transparent); }
       .hd.is-menu header { background: color-mix(in srgb, var(--bg-soft) 97%, transparent); }
       .hd-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; }
+      /* the menu */
+      .mn { margin-top: 8px; padding: 12px 12px 12px; border-top: 1px solid var(--border); max-height: min(74vh, 620px); overflow-y: auto; font-family: 'Inter', sans-serif; }
+      .mn-doors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .mn-door { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 14px 0 16px; border-radius: 16px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; }
+      .mn-door span { display: inline-flex; align-items: center; gap: 7px; }
+      .mn-door.is-all { background: var(--fg); color: var(--bg); }
+      .mn-door.is-sale { background: rgba(255,69,34,0.12); border: 1px solid rgba(255,69,34,0.3); color: var(--coral-text); }
+      .mn-label { margin: 16px 4px 8px; font-size: 12px; color: var(--fg-muted); }
+      .mn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .mn-cat { border-radius: 14px; background: var(--bg); padding: 0 14px; min-height: 46px; display: flex; flex-direction: column; justify-content: flex-start; }
+      .mn-cat-name { text-align: left; font-size: 15px; font-weight: 500; color: var(--fg); padding: 12px 0; }
+      .mn-subs { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 10px; }
+      .mn-subs button { font-size: 12px; color: var(--fg-muted); padding: 2px 0; }
+      .mn-mine { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+      .mn-mine button { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px; border-radius: 14px; font-size: 12.5px; color: var(--fg); background: var(--bg); }
+      .mn-look { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 0 4px; font-size: 13px; color: var(--fg-muted); }
       .hd-left { justify-self: start; display: flex; align-items: center; }
       .hd-btn { width: 40px; height: 40px; display: inline-grid; place-items: center; flex: none; border-radius: 12px; }
       .hd-ic { width: 22px; height: 22px; }
@@ -3520,8 +3573,29 @@ function GlobalStyles() {
       }
 
       /* the next / previous piece of the category, by its name on the product page */
-      .piece-steps { display: flex; align-items: center; gap: 10px; }
-      .piece-step { width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; position: relative; color: var(--fg); }
+      /* the product page's top block */
+      .pd-top { margin-bottom: 16px; }
+      .pd-crumb { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+      .pd-cat { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 12px; border-radius: 999px; background: var(--glass-bg); border: 1px solid var(--glass-border); font-family: 'Inter', sans-serif; font-size: 13px; color: var(--fg-muted); }
+      .piece-steps { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 2px; border-radius: 999px; background: var(--glass-bg); border: 1px solid var(--glass-border); font-size: 13px; color: var(--fg-muted); }
+      .piece-steps > span { min-width: 46px; text-align: center; }
+      .piece-step { width: 30px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; position: relative; color: var(--fg); }
+      .pd-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: start; }
+      .pd-name { font-size: 26px; line-height: 1.14; letter-spacing: -0.015em; text-wrap: balance; }
+      .pd-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-top: 1px; }
+      .pd-now { font-size: 26px; line-height: 1.14; }
+      .pd-was { font-size: 13px; color: var(--fg-muted); white-space: nowrap; }
+      .pd-off { color: var(--coral-text); font-weight: 600; }
+      @media (min-width: 768px) { .pd-name, .pd-now { font-size: 32px; } }
+      /* the photo's page marks */
+      .pg-bars { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; gap: 3px; padding: 10px 12px 14px; background: linear-gradient(rgba(0,0,0,0.26), rgba(0,0,0,0)); }
+      .pg-bar { flex: 1 1 0; min-width: 0; height: 16px; display: flex; align-items: flex-start; }
+      .pg-bar.is-new { margin-left: 6px; }
+      .pg-bar i { display: block; width: 100%; height: 3px; border-radius: 3px; background: rgba(255,255,255,0.42); transition: background 0.25s ease; }
+      .pg-bar.is-on i { background: #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.12); }
+      .pg-in { animation: pgIn 0.28s ease both; }
+      @keyframes pgIn { from { transform: scale(1.025); } to { transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .pg-in { animation: none; } }
       .piece-step::before { content: ""; position: absolute; inset: -5px; }
       /* quick add: the round + on a card's photo (bottom right; the hit area is 44 px) */
       .quick-add {
@@ -3858,49 +3932,44 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
         </div>
 
         {menuOpen && (
-          <div className="lg:hidden px-5 pb-3 pt-2 flex flex-col gap-2.5 font-body text-sm border-t mt-2" style={{ borderColor: "var(--border)", maxHeight: "70vh", overflowY: "auto" }}>
-            <button onClick={onHome} className="text-left hover:text-coral">Home</button>
-            <button onClick={() => goCatalog("all")} className="text-left hover:text-coral">Shop — all products</button>
-            <button onClick={onSale} className="text-left flex items-center gap-1.5" style={{ color: "var(--coral)" }}>
-              <Tag className="w-3.5 h-3.5" /> Sale
-            </button>
-            <button onClick={onFavorites} className="text-left flex items-center gap-1.5 hover:text-coral">
-              <Heart className="w-3.5 h-3.5" /> Saved pieces{likesCount ? ` (${likesCount})` : ""}
-            </button>
-            {!isNativeApp && (
-              <button onClick={() => { setMenuOpen(false); navigate("/account"); }} className="text-left flex items-center gap-1.5 hover:text-coral" data-testid="menu-account">
-                <User className="w-3.5 h-3.5" /> My Kanaan — orders &amp; sizes
+          <div className="mn lg:hidden" data-testid="menu-panel">
+            {/* two doors first, then every section in two columns, then what is yours */}
+            <div className="mn-doors">
+              <button type="button" className="mn-door is-all tap-scale" onClick={() => goCatalog("all")}>
+                <span>Shop all</span><ArrowRight className="w-4 h-4" />
               </button>
-            )}
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted">Light or dark</span>
-              <SegmentedToggle />
+              <button type="button" className="mn-door is-sale tap-scale" onClick={onSale}>
+                <span><Tag className="w-4 h-4" /> Sale</span><ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-            <div className="border-t pt-2.5 mt-0.5 flex flex-col gap-2.5" style={{ borderColor: "var(--border)" }}>
+            <p className="mn-label">Sections</p>
+            <div className="mn-grid">
               {CATEGORIES.map((c) => {
                 const subs = subsFor(c.id);
                 return (
-                  <div key={c.id}>
-                    <button onClick={() => goCatalog(c.id)} className="text-left text-muted hover:text-coral block">
-                      {c.label}
-                    </button>
+                  <div key={c.id} className="mn-cat">
+                    <button type="button" onClick={() => goCatalog(c.id)} className="mn-cat-name tap-scale">{c.label}</button>
                     {subs.length > 0 && (
-                      <div className="flex gap-3 mt-1 ml-3">
+                      <div className="mn-subs">
                         {subs.map((sb) => (
-                          <button
-                            key={sb.id}
-                            onClick={() => goCatalog(c.id, sb.id)}
-                            className="text-muted hover:text-coral"
-                            style={{ fontSize: "0.7rem" }}
-                          >
-                            {sb.label}
-                          </button>
+                          <button key={sb.id} type="button" onClick={() => goCatalog(c.id, sb.id)} className="tap-scale">{sb.label}</button>
                         ))}
                       </div>
                     )}
                   </div>
                 );
               })}
+            </div>
+            <div className="mn-mine">
+              <button type="button" className="tap-scale" onClick={onHome}><HomeIcon className="w-4 h-4" /><span>Home</span></button>
+              <button type="button" className="tap-scale" onClick={onFavorites}><Heart className="w-4 h-4" /><span>Saved{likesCount ? ` (${likesCount})` : ""}</span></button>
+              {!isNativeApp && (
+                <button type="button" className="tap-scale" onClick={() => { setMenuOpen(false); navigate("/account"); }} data-testid="menu-account"><User className="w-4 h-4" /><span>My Kanaan</span></button>
+              )}
+            </div>
+            <div className="mn-look">
+              <span>Light or dark</span>
+              <SegmentedToggle />
             </div>
           </div>
         )}
@@ -4716,8 +4785,32 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
   const visible = list.slice(0, shown);
   const remaining = list.length - visible.length;
 
+  // a phone: the sections in a short tidy block and one Filter button (colour, price, size and order open in a sheet
+  // from the bottom); a computer has the room to keep them on the page
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia("(max-width: 767px)"); const on = () => setPhone(mq.matches);
+    mq.addEventListener ? mq.addEventListener("change", on) : mq.addListener(on);
+    return () => { mq.removeEventListener ? mq.removeEventListener("change", on) : mq.removeListener(on); };
+  }, []);
+  const [sheet, setSheet] = useState(false);
+  const [allCats, setAllCats] = useState(false);
+  useEffect(() => {
+    if (!(phone && sheet)) return undefined;
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const onKey = (e) => { if (e.key === "Escape") setSheet(false); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [phone, sheet]);
+  const FIRST = 5;
+  const catsShown = !phone || allCats ? CATEGORIES : CATEGORIES.filter((c, i) => i < FIRST || c.id === activeCategory);
+  const catsHidden = CATEGORIES.length - catsShown.length;
+  const nOn = (sizeF ? 1 : 0) + (colorF ? 1 : 0) + (priceF ? 1 : 0) + (sort ? 1 : 0);
+  const chipStyle = (on) => (on ? { background: "var(--fg)", color: "var(--bg)" } : { background: "var(--glass-bg)", border: "1px solid var(--glass-border)", color: "var(--fg-muted)" });
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-10 md:pt-10">
       <h1 className="font-display font-bold text-3xl mb-1">
         {activeCategory === "all" ? "Shop" : label}
       </h1>
@@ -4726,24 +4819,16 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
       )}
       {!activeSub && <div className="mb-5" />}
 
-      <div className="flex flex-wrap gap-2 mb-4">
-        <button
-          onClick={() => goCatalog("all")}
-          className="font-body text-sm px-4 py-2 rounded-full tap-scale transition-all"
-          style={activeCategory === "all" ? { background: "var(--fg)", color: "var(--bg)" } : { background: "var(--glass-bg)", border: "1px solid var(--glass-border)", color: "var(--fg-muted)" }}
-        >
-          All
-        </button>
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => goCatalog(c.id)}
-            className="font-body text-sm px-4 py-2 rounded-full tap-scale transition-all"
-            style={activeCategory === c.id ? { background: "var(--fg)", color: "var(--bg)" } : { background: "var(--glass-bg)", border: "1px solid var(--glass-border)", color: "var(--fg-muted)" }}
-          >
-            {c.label}
-          </button>
+      <div className="cat-sections mb-4" data-testid="catalog-sections">
+        <button onClick={() => goCatalog("all")} className="cat-sec tap-scale" style={chipStyle(activeCategory === "all")}>All</button>
+        {catsShown.map((c) => (
+          <button key={c.id} onClick={() => goCatalog(c.id)} className="cat-sec tap-scale" style={chipStyle(activeCategory === c.id)}>{c.label}</button>
         ))}
+        {phone && (catsHidden > 0 || allCats) && (
+          <button type="button" className="cat-sec is-more tap-scale" onClick={() => setAllCats((v) => !v)} aria-expanded={allCats} data-testid="catalog-more-sections">
+            {allCats ? "Fewer" : `+${catsHidden} more`}
+          </button>
+        )}
       </div>
 
       {/* Fits — only for the categories that have them (Jeans, T-Shirts).
@@ -4777,8 +4862,9 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
       {subs.length === 0 && <div className="mb-1" />}
 
       {/* Your size, then how many pieces and in what order. The size you bought before carries a coral dot. */}
-      {products.length > 0 && (
-        <div className="mb-6" data-testid="catalog-tools">
+      {products.length > 0 && (() => {
+        const tools = (
+          <>
           {sizeOptions.length > 1 && (
             <div className="cat-sizes mb-3" role="group" aria-label="Show pieces left in a size">
               <span className="font-body text-xs text-muted mr-1 flex-shrink-0">Size</span>
@@ -4852,7 +4938,9 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
               )}
             </div>
           )}
-          <div className="cat-order">
+          </>
+        );
+        const countLine = (
             <p className="font-body text-sm text-muted" aria-live="polite" data-testid="catalog-count">
               {list.length} {list.length === 1 ? "piece" : "pieces"}{sizeF ? <> in <span className="font-num text-fg">{sizeF}</span></> : null}
               {colorF ? <> · <span className="text-fg">{COLORS[colorF]?.label || colorF}</span></> : null}
@@ -4861,10 +4949,47 @@ function CatalogView({ activeCategory, activeSub, loading, error, onRetry, goCat
                 <button type="button" className="cat-clear tap-scale" onClick={() => { setFilter({ size: "", color: "", price: "" }); hapticLight(); }} data-testid="catalog-clear">Clear</button>
               )}
             </p>
-            <SortToggle value={sort} onChange={(v) => setFilter({ sort: v })} />
+        );
+        return phone ? (
+          <div className="mb-5" data-testid="catalog-tools">
+            <div className="cat-bar">
+              <button type="button" className="cat-filter tap-scale" onClick={() => { setSheet(true); hapticLight(); }} aria-haspopup="dialog" data-testid="catalog-filter">
+                <SlidersHorizontal className="w-4 h-4" /> Filter &amp; sort
+                {nOn > 0 && <span className="cat-filter-n font-num">{nOn}</span>}
+              </button>
+              {countLine}
+            </div>
+            {sheet && (
+              <div className="fixed inset-0 z-[70] flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Filter and sort">
+                <div className="pick-backdrop absolute inset-0" onClick={() => setSheet(false)} />
+                <div className="pick-sheet cat-sheet relative w-full rounded-t-[28px]" data-testid="catalog-sheet">
+                  <div className="cat-sheet-head">
+                    <p className="font-display font-bold text-xl">Filter &amp; sort</p>
+                    <button onClick={() => setSheet(false)} className="glass rounded-full p-2 tap-scale flex-shrink-0" aria-label="Close"><X className="w-4 h-4" /></button>
+                  </div>
+                  <div className="cat-sheet-body">
+                    <p className="cat-sheet-label">Order</p>
+                    <SortToggle value={sort} onChange={(v) => setFilter({ sort: v })} />
+                    <div className="cat-wrap">{tools}</div>
+                  </div>
+                  <div className="cat-sheet-foot">
+                    {(filtered || sort) && <button type="button" className="cat-sheet-clear tap-scale" onClick={() => { setFilter({ size: "", color: "", price: "", sort: "" }); hapticLight(); }}>Clear all</button>}
+                    <button type="button" className="cat-sheet-go tap-scale" onClick={() => setSheet(false)} data-testid="catalog-sheet-go">Show {list.length} {list.length === 1 ? "piece" : "pieces"}</button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="mb-6" data-testid="catalog-tools">
+            {tools}
+            <div className="cat-order">
+              {countLine}
+              <SortToggle value={sort} onChange={(v) => setFilter({ sort: v })} />
+            </div>
+          </div>
+        );
+      })()}
 
       {loading && products.length === 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
@@ -5478,44 +5603,46 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 pb-32" onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}>
-      <div className="grid md:grid-cols-2 gap-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 md:pt-10 pb-32" onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}>
+      <div className="grid md:grid-cols-2 gap-5 md:gap-10">
         <div className="md:sticky md:top-24 self-start min-w-0">
           <ProductGallery product={product} liked={liked} onToggleLike={toggleLike} activeColor={color} onColor={pickColor} />
         </div>
 
         <div>
-          {/* the category, and on its left and right the previous and next piece of it (left-aligned: the round
-              WhatsApp button floats on the right) */}
-          {prevPiece && nextPiece ? (
-            <div className="piece-steps mb-2" data-testid="piece-steps">
-              <button type="button" className="piece-step glass tap-scale" onClick={() => openProduct(prevPiece)} aria-label={`Previous piece: ${prevPiece.name}`} data-testid="piece-prev">
-                <ChevronDown className="w-4 h-4" style={{ transform: "rotate(90deg)" }} />
+          {/* one block: the section on the left with the way to the next piece on the right, then the name with
+              its price beside it — nothing stacked for the sake of stacking */}
+          <div className="pd-top">
+            <div className="pd-crumb">
+              <button type="button" className="pd-cat tap-scale" onClick={() => goCatalog && goCatalog(product.category)} data-testid="piece-section">
+                {CATEGORIES.find((c) => c.id === product.category)?.label}
+                <ChevronDown className="w-3.5 h-3.5" style={{ transform: "rotate(-90deg)" }} />
               </button>
-              <p className="font-body text-xs text-muted">
-                {CATEGORIES.find((c) => c.id === product.category)?.label} <span className="font-num" aria-hidden="true">· {at + 1} / {siblings.length}</span>
-              </p>
-              <button type="button" className="piece-step glass tap-scale" onClick={() => openProduct(nextPiece)} aria-label={`Next piece: ${nextPiece.name}`} data-testid="piece-next">
-                <ChevronDown className="w-4 h-4" style={{ transform: "rotate(-90deg)" }} />
-              </button>
+              {prevPiece && nextPiece && (
+                <div className="piece-steps" data-testid="piece-steps">
+                  <button type="button" className="piece-step tap-scale" onClick={() => openProduct(prevPiece)} aria-label={`Previous piece: ${prevPiece.name}`} data-testid="piece-prev">
+                    <ChevronDown className="w-4 h-4" style={{ transform: "rotate(90deg)" }} />
+                  </button>
+                  <span className="font-num" aria-hidden="true">{at + 1} / {siblings.length}</span>
+                  <button type="button" className="piece-step tap-scale" onClick={() => openProduct(nextPiece)} aria-label={`Next piece: ${nextPiece.name}`} data-testid="piece-next">
+                    <ChevronDown className="w-4 h-4" style={{ transform: "rotate(-90deg)" }} />
+                  </button>
+                </div>
+              )}
             </div>
-          ) : (
-            <p className="font-body text-xs text-muted mb-2">{CATEGORIES.find((c) => c.id === product.category)?.label}</p>
-          )}
-          <div className="flex items-start justify-between gap-3">
-            <h1 className="font-display font-bold text-3xl mb-3">{product.name}</h1>
-          </div>
-
-          <div className="flex items-center gap-3 mb-5">
-            {product.discount > 0 ? (
-              <>
-                <span className="font-num text-2xl text-coral">{money(effectivePrice(product))}</span>
-                <span className="font-num text-lg text-muted line-through">{money(product.price)}</span>
-                <GlassChip tone="coral">−{product.discount}%</GlassChip>
-              </>
-            ) : (
-              <span className="font-num text-2xl">{money(product.price)}</span>
-            )}
+            <div className="pd-head">
+              <h1 className="font-display font-bold pd-name">{product.name}</h1>
+              <div className="pd-price" data-testid="piece-price">
+                {product.discount > 0 ? (
+                  <>
+                    <span className="font-num pd-now text-coral">{money(effectivePrice(product))}</span>
+                    <span className="pd-was"><span className="font-num line-through">{money(product.price)}</span> <span className="pd-off">−{product.discount}%</span></span>
+                  </>
+                ) : (
+                  <span className="font-num pd-now">{money(product.price)}</span>
+                )}
+              </div>
+            </div>
           </div>
           <RatingLine reviews={product.reviews} />
 
@@ -6632,23 +6759,21 @@ const MAPS_EMBED =
   "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d6649.532326482181!2d35.37186094409013!3d33.559451343385746!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x151ef1c9383886bb%3A0xefd93ea18e16a716!2sKanaan%20shop!5e0!3m2!1sen!2slb!4v1785150833911!5m2!1sen!2slb";
 
 function Footer({ goCatalog, goSale }) {
-  const half = Math.ceil(CATEGORIES.length / 2);
-  const columns = [CATEGORIES.slice(0, half), CATEGORIES.slice(half)];
 
   return (
     <footer className="mt-10 px-4 sm:px-6 pb-6 section-lazy">
-      <div className="glass max-w-6xl mx-auto rounded-3xl px-5 sm:px-8 py-10 sm:py-12">
-        <div className="grid gap-10 lg:grid-cols-12">
+      <div className="glass max-w-6xl mx-auto rounded-3xl px-5 sm:px-8 py-7 sm:py-12">
+        <div className="grid gap-7 sm:gap-10 lg:grid-cols-12">
 
           {/* Identity */}
-          <div className="lg:col-span-4">
-            <LogoMark variant="full" className="h-14 sm:h-16 w-auto mb-4" />
+          <div className="lg:col-span-4 ft-id">
+            <LogoMark variant="full" className="h-12 sm:h-16 w-auto mb-3" />
             <p className="font-body text-sm text-muted leading-6" style={{ maxWidth: 300 }}>
               Menswear in heavy fabrics with a youthful edge, from Saida to all of Lebanon.
             </p>
             <button
               onClick={goSale}
-              className="mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 font-body text-sm font-medium tap-scale"
+              className="mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 font-body text-sm font-medium tap-scale"
               style={{ background: "rgba(255,69,34,0.12)", border: "1px solid rgba(255,69,34,0.3)", color: "var(--coral-text)" }}
             >
               <Tag className="w-3.5 h-3.5" /> Shop the sale
@@ -6657,50 +6782,41 @@ function Footer({ goCatalog, goSale }) {
 
           {/* Everything the shop sells, two columns so it reads at a glance */}
           <div className="lg:col-span-4">
-            <p className="font-body text-sm font-medium mb-4">Shop</p>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-              {columns.map((col, ci) => (
-                <div key={ci} className="flex flex-col gap-2.5">
-                  {col.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => goCatalog(c.id)}
-                      className="font-body text-sm text-muted hover:text-coral text-left transition-colors"
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
+            <p className="font-body text-sm font-medium mb-3">Shop</p>
+            {/* a phone: three short columns; wider screens: two */}
+            <div className="ft-shop">
+              {CATEGORIES.map((c) => (
+                <button key={c.id} onClick={() => goCatalog(c.id)} className="font-body text-sm text-muted hover:text-coral text-left transition-colors">{c.label}</button>
               ))}
             </div>
           </div>
 
           {/* Reaching the shop */}
           <div className="lg:col-span-4">
-            <p className="font-body text-sm font-medium mb-4">Get in touch</p>
+            <p className="font-body text-sm font-medium mb-3">Get in touch</p>
 
-            <div className="flex flex-col gap-2.5 mb-5">
+            <div className="ft-touch mb-3">
               <a
                 href={`https://wa.me/${WHATSAPP_NUMBER}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="glass rounded-2xl px-4 py-3 flex items-center gap-3 tap-scale group"
+                className="glass rounded-2xl px-3 sm:px-4 py-3 flex items-center gap-2.5 sm:gap-3 tap-scale group min-w-0"
               >
                 <span className="rounded-full p-2 flex-shrink-0" style={{ background: "rgba(18,179,160,0.14)" }}>
                   <MessageCircle className="w-4 h-4" style={{ color: "var(--teal)" }} />
                 </span>
                 <span className="min-w-0">
                   <span className="block font-body text-sm font-medium">WhatsApp</span>
-                  <span className="block font-num text-xs text-muted" dir="ltr">+961 81 445 681</span>
+                  <span className="block font-num text-xs text-muted whitespace-nowrap" dir="ltr">+961 81 445 681</span>
                 </span>
-                <ArrowRight className="w-4 h-4 text-muted ml-auto flex-shrink-0 transition-transform duration-300 group-hover:translate-x-0.5" />
+                <ArrowRight className="ft-arrow w-4 h-4 text-muted ml-auto flex-shrink-0 transition-transform duration-300 group-hover:translate-x-0.5" />
               </a>
 
               <a
                 href={INSTAGRAM_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="glass rounded-2xl px-4 py-3 flex items-center gap-3 tap-scale group"
+                className="glass rounded-2xl px-3 sm:px-4 py-3 flex items-center gap-2.5 sm:gap-3 tap-scale group min-w-0"
               >
                 <span className="rounded-full p-2 flex-shrink-0" style={{ background: "rgba(255,69,34,0.12)" }}>
                   <AtSign className="w-4 h-4" style={{ color: "var(--coral)" }} />
@@ -6709,7 +6825,7 @@ function Footer({ goCatalog, goSale }) {
                   <span className="block font-body text-sm font-medium">Instagram</span>
                   <span className="block font-body text-xs text-muted truncate">{INSTAGRAM_HANDLE}</span>
                 </span>
-                <ArrowRight className="w-4 h-4 text-muted ml-auto flex-shrink-0 transition-transform duration-300 group-hover:translate-x-0.5" />
+                <ArrowRight className="ft-arrow w-4 h-4 text-muted ml-auto flex-shrink-0 transition-transform duration-300 group-hover:translate-x-0.5" />
               </a>
             </div>
 
@@ -6745,7 +6861,7 @@ function Footer({ goCatalog, goSale }) {
           </div>
         </div>
 
-        <div className="border-t mt-10 pt-5 flex flex-col sm:flex-row items-center justify-between gap-2" style={{ borderColor: "var(--border)" }}>
+        <div className="border-t mt-7 sm:mt-10 pt-5 flex flex-col sm:flex-row items-center justify-between gap-2" style={{ borderColor: "var(--border)" }}>
           <p className="font-body text-xs text-muted">Designed with care for {STORE_NAME}, 2026.</p>
           <a href="/privacy" className="font-body text-xs text-muted hover:text-coral transition-colors underline">Privacy Policy</a>
         </div>

@@ -3116,14 +3116,13 @@ function GlobalStyles() {
       .lk-board { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
       .lk-tile { position: relative; min-width: 0; display: flex; flex-direction: column; }
       .lk-art { position: relative; aspect-ratio: 4 / 5; border-radius: 22px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); display: grid; place-items: center; }
-      .lk-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.5s cubic-bezier(0.16,1,0.3,1); }
+      .lk-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.5s cubic-bezier(0.16,1,0.3,1); }
       .lk-open { position: absolute; inset: 0; display: grid; place-items: center; animation: lkIn 0.34s cubic-bezier(0.16,1,0.3,1); }
       .lk-open:hover img { transform: scale(1.04); }
       @keyframes lkIn { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
       .lk-board.n2 .lk-tile.is-this { grid-row: span 2; }
       .lk-board.n2 .lk-tile.is-this .lk-art { flex: 1 1 auto; aspect-ratio: auto; min-height: 0; }
       .lk-tile.is-this .lk-art { box-shadow: 0 0 0 2px var(--fg); border-color: transparent; }
-      .lk-tile.is-this .lk-art img { position: absolute; inset: 0; }
       .lk-role { position: absolute; left: 9px; top: 9px; z-index: 2; padding: 4px 10px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 600; line-height: 1.3; background: rgba(255,255,255,0.86); color: #14141A; pointer-events: none; }
       .lk-role.is-this { background: #14141A; color: #fff; }
       .lk-role.is-sale { background: var(--coral); color: #fff; }

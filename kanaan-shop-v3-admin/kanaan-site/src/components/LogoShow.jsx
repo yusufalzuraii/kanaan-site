@@ -166,7 +166,7 @@ export default function LogoShow({ src, season = null, children }) {
             <span key={key} data-p={key} className={"ls-p" + (key === "k" ? " is-k" : "")} style={{ left: L[key][0], width: L[key][1], backgroundImage: "url(" + src + ")", backgroundPosition: -L[key][0] + "px 0" }} />
           ))}
           <span data-p="dot" className="ls-dot" style={{ left: DOT.x - DOT.r, top: DOT.y - DOT.r, width: DOT.r * 2, height: DOT.r * 2 }} />
-          <svg data-p="cart" className="ls-cart" viewBox="0 0 24 24" width="62" height="62" style={{ left: dir > 0 ? 652 : -74, top: FLOOR - 60 }}>
+          <svg data-p="cart" className="ls-cart" viewBox="0 0 24 24" width="104" height="104" style={{ left: dir > 0 ? 650 : -114, top: FLOOR - 101 }}>
             <g transform={dir > 0 ? undefined : "translate(24 0) scale(-1 1)"}>
               <path className="ls-rope" d="M-3 12.5 L2.2 5" />
               <circle cx="8" cy="21" r="1" /><circle cx="19" cy="21" r="1" />
@@ -208,7 +208,7 @@ export const LOGO_SHOW_CSS = [
   ".ls.is-live .ls-dot, .ls.is-season .ls-dot { display: block; }",
   ".ls.is-season .ls-dot { background: radial-gradient(circle at 36% 32%, #FF9C85 0 16%, #FF4522 42%); filter: none; box-shadow: 0 0 10px rgba(255,69,34,0.55); }",
   ".ls.is-nye .ls-dot { background: radial-gradient(circle at 36% 32%, #FFF1C9 0 16%, #FFC24B 46%); box-shadow: 0 0 12px rgba(255,194,75,0.7); }",
-  ".ls-cart { fill: none; stroke: var(--fg); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; opacity: 0; will-change: transform, opacity; }",
+  ".ls-cart { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; opacity: 0; will-change: transform, opacity; }",
   ".ls-rope { stroke-width: 1; stroke-opacity: 0.55; }",
   ".ls-lights, .ls-flakes, .ls-snow { left: 0; top: 0; overflow: visible; }",
   ".ls-snow { width: 640px; height: 116px; }",

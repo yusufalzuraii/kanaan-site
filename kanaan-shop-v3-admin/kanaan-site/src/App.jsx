@@ -3398,8 +3398,20 @@ function GlobalStyles() {
       @media (min-width: 1024px) { .hd-row { display: flex; justify-content: space-between; gap: 12px; } }
       @media (max-width: 1023px) {
         .hd header { max-width: 100%; }
-        .hd.is-folded header { max-width: 232px; border-radius: 999px; }
-        .hd.is-folded .hd-fold { opacity: 0; transform: scale(0.6); pointer-events: none; }
+        /* folded: the capsule is the logo's — full size and a little larger, with the bag at its end; the menu and
+           search give up their room, and the glass turns almost solid so nothing underneath argues with the letters */
+        .hd-logo img { transition: height 0.42s cubic-bezier(0.16,1,0.3,1); }
+        .hd-row { transition: padding 0.3s ease; min-height: 36px; }
+        .hd.is-folded header { max-width: 262px; border-radius: 999px; background: color-mix(in srgb, var(--bg-soft) 94%, transparent); }
+        .hd.is-folded .hd-row { grid-template-columns: 0fr auto 1fr; column-gap: 0; padding-left: 20px; padding-right: 8px; }
+        .hd.is-folded .hd-fold { opacity: 0; transform: scale(0.6); pointer-events: none; max-width: 0; min-width: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
+        .hd.is-folded .hd-logo img { height: 28px; }
+        /* an empty bag has nothing to show: the capsule is the logo alone. With something in it, the bag stays within reach */
+        .hd.is-folded.is-bare header { max-width: 222px; }
+        .hd.is-folded.is-bare .hd-row { grid-template-columns: 0fr auto 0fr; padding-left: 20px; padding-right: 20px; }
+        .hd.is-folded.is-bare .hd-right { gap: 0; }
+        .hd.is-folded .ls.is-left .ls-stage { clip-path: inset(-40px -30px -14px -56px); }
+        .hd.is-folded .ls-cart { display: none; }
         .hd.is-folded { --hd-shift: calc(-1 * var(--ann-h, 0px)); pointer-events: none; }
         .hd.is-folded header { pointer-events: auto; }
         .hd.is-folded .hd-announce { transform: translateY(-60%); opacity: 0; }
@@ -3775,7 +3787,7 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
   }, []);
 
   return (
-    <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""}`} data-testid="site-header">
+    <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""} ${cartCount > 0 ? "" : "is-bare"}`} data-testid="site-header">
       <div ref={annRef} className="hd-announce"><div><AnnounceBar navigate={navigate} /></div></div>
       <header className="glass max-w-6xl mx-auto rounded-2xl" style={{ paddingTop: scrolled ? 8 : 12, paddingBottom: scrolled ? 8 : 12, transform: "translate3d(0, var(--hd-shift, 0px), 0)", willChange: "transform" }}>
         {/* a phone: the menu on the left, the logo in the middle, search and the bag on the right;
@@ -3810,8 +3822,8 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
             )}
             {/* My Kanaan (the website): from tablets up here, on a phone in the menu */}
             {!isNativeApp && <AccountLink navigate={navigate} className="hidden sm:inline-flex" />}
-            <button onClick={onCart} className="relative p-2 tap-scale hover:text-coral transition-colors" aria-label="Cart">
-              <ShoppingBag className="w-5 h-5" />
+            <button onClick={onCart} className={`relative p-2 tap-scale hover:text-coral transition-colors ${cartCount > 0 ? "" : "hd-fold"}`} aria-label="Cart" tabIndex={folded && !menuOpen && !cartCount ? -1 : 0}>
+              <ShoppingBag className="w-6 h-6" />
               {cartCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-coral text-white text-[10px] font-num rounded-full flex items-center justify-center" style={{ minWidth: 18, height: 18 }}>
                   {cartCount}

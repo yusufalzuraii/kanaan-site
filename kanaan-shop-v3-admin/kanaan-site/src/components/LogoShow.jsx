@@ -18,7 +18,7 @@ const FLOOR = 100 + PAD;
 const L = { k: [0, 88], a1: [98, 108], n1: [216, 88], a2: [314, 109], a3: [433, 109], n2: [552, 88] };
 const DOT = { x: 64, y: 11.1 + PAD, r: 9.6 };
 const PEAKS = [[11, 1], [64.7, 2.6], [152, 1], [227.3, 1], [292.7, 1], [368.3, 1], [487, 1], [562.7, 1], [627.7, 1]];
-const HUES = ["#FF4522", "#FFC24B", "#12B3A0", "#FFFFFF"];
+const HUES = ["#FF4522", "#FFB01F", "#12B3A0", "var(--ls-pale)"];
 const SPANS = PEAKS.slice(0, -1).map(([x0, y0], i) => {
   const [x1, y1] = PEAKS[i + 1];
   const sag = Math.min(15, (x1 - x0) * 0.16);
@@ -47,9 +47,9 @@ const LOOP = 30;
 const IN = "cubic-bezier(0.55, 0, 0.9, 0.6)";      // gathering speed: pulled away, falling
 const OUT = "cubic-bezier(0.16, 1, 0.3, 1)";       // arriving
 const SOFT = "ease-in-out";
-const tf = (s) => "translate(" + s.x + "px, " + s.y + "px) rotate(" + s.r + "deg) scale(" + s.s + ")";
+const tf = (s) => "translate(" + s.x + "px, " + s.y + "px) rotate(" + s.r + "deg) scale(" + s.s * (s.w || 1) + ", " + s.s + ")";
 function track(home = {}) {
-  const base = { x: 0, y: 0, r: 0, s: 1, o: 1, ...home };
+  const base = { x: 0, y: 0, r: 0, s: 1, w: 1, o: 1, ...home };
   const fr = [{ t: 0, ...base }];
   const api = {
     hold(t) { fr.push({ ...fr[fr.length - 1], t, e: undefined }); return api; },
@@ -68,8 +68,14 @@ function track(home = {}) {
 // where a piece must go so its middle is at cx and its foot at `foot`, at scale s (it turns and grows from its foot)
 const spot = (key, cx, foot, s) => ({ x: cx - (L[key][0] + L[key][1] / 2), y: foot - FLOOR, s });
 // the tree stands a little taller than the word: the header has that much air above the logo
-const TREE = { a2: spot("a2", 320, FLOOR + 2, 0.8), a1: spot("a1", 320, 84, 0.6), a3: spot("a3", 320, 52, 0.42) };
-const STAR = { x: 320 - DOT.x, y: -4 - DOT.y, s: 1.3 };
+// three tiers, each clearly narrower than the one under it and sitting well down over it, so it reads as a fir and not as a letter
+// a fir's outline: the lowest boughs spread wide and flat, the top is narrow and steep, and a trunk shows underneath
+const TIERS = [["a2", 112, 0.62, 1.75], ["a1", 78, 0.58, 1.36], ["a3", 44, 0.55, 1]];   // which A, where its feet stand, how tall, how spread
+const TREE = Object.fromEntries(TIERS.map(([key, foot, sc, w]) => [key, { ...spot(key, 320, foot, sc), w }]));
+const STAR = { x: 320 - DOT.x, y: -19 - DOT.y, s: 1.25 };
+// a bauble hanging from the end of every branch
+const BAUBLES = TIERS.flatMap(([key, foot, sc, w], i) => { const dx = (L[key][1] / 2 - 9) * sc * w; return [[320 - dx, foot + 3, i * 2], [320 + dx, foot + 3, i * 2 + 1]]; });
+const BAUBLE_HUES = ["#FFB01F", "#12B3A0", "#3D7BFF", "#FFB01F", "#12B3A0", "#FF4522"];
 
 function buildTracks(season, dir) {   // dir: +1 the cart works on the right of the word, -1 on its left
   const rest = season ? 16 : 20;
@@ -79,7 +85,7 @@ function buildTracks(season, dir) {   // dir: +1 the cart works on the right of 
   const T = {};
   if (season) {
     const tree0 = rest + 3.4, open0 = rest + 8;
-    const tier = (key, t0, home0) => gone(track(), key).drop(t0, TREE[key]).hold(home0).to(home0 + 0.9, { x: 0, y: 0, s: 1 }, OUT);
+    const tier = (key, t0, home0) => gone(track(), key).drop(t0, TREE[key]).hold(home0).to(home0 + 0.9, { x: 0, y: 0, s: 1, w: 1 }, OUT);
     T.a2 = tier("a2", tree0, open0); T.a1 = tier("a1", tree0 + 0.35, open0 + 0.08); T.a3 = tier("a3", tree0 + 0.7, open0 + 0.16);
     const fall = (key, t0) => gone(track(), key).drop(t0, { x: 0, y: 0, r: 0, s: 1 });
     T.k = fall("k", open0 + 0.5); T.n1 = fall("n1", open0 + 0.75); T.n2 = fall("n2", open0 + 1.0);
@@ -88,6 +94,7 @@ function buildTracks(season, dir) {   // dir: +1 the cart works on the right of 
       .to(tree0 + 3.0, { s: STAR.s * 1.18 }, SOFT).to(tree0 + 4.0, { s: STAR.s }, SOFT)
       .hold(open0).to(open0 + 0.95, { x: 0, y: 0, s: 1, r: 360 }, OUT);
     T.snow = { t0: rest, t1: open0 + 1.6 };
+    T.deco = { t0: tree0 + 1.0, t1: open0 };
   } else {
     const in0 = rest + 3.6;
     ["k", "a1", "n1", "a2", "a3", "n2"].forEach((key, i) => { T[key] = gone(track(), key).drop(in0 + i * 0.22, { x: 0, y: 0, r: 0, s: 1 }); });
@@ -143,6 +150,12 @@ export default function LogoShow({ src, season = null, children }) {
           { offset: c, opacity: 1, clipPath: "inset(0 0 0% 0)", transform: "translateY(0px)" },
           { offset: 1, opacity: 1, clipPath: "inset(0 0 0% 0)", transform: "translateY(0px)" },
         ]);
+        const d0 = T.deco.t0 / LOOP, d1 = T.deco.t1 / LOOP;
+        run('[data-p="deco"]', [
+          { offset: 0, opacity: 0, transform: "scale(0.6)" }, { offset: d0, opacity: 0, transform: "scale(0.6)", easing: OUT },
+          { offset: d0 + 0.02, opacity: 1, transform: "scale(1)" }, { offset: d1, opacity: 1, transform: "scale(1)" },
+          { offset: d1 + 0.006, opacity: 0, transform: "scale(0.6)" }, { offset: 1, opacity: 0, transform: "scale(0.6)" },
+        ]);
         run('[data-p="lights"]', [
           { offset: 0, opacity: 1 }, { offset: a, opacity: 1 }, { offset: a + 0.015, opacity: 0 },
           { offset: Math.min(1, b + 0.03), opacity: 0 }, { offset: Math.min(1, b + 0.06), opacity: 1 }, { offset: 1, opacity: 1 },
@@ -178,12 +191,24 @@ export default function LogoShow({ src, season = null, children }) {
               <svg data-p="lights" className="ls-lights" viewBox="0 0 640 116" width="640" height="116">
                 <g className="ls-wire">{SPANS.map((s, i) => <path key={i} d={s.d} />)}</g>
                 {BULBS.map(([x, y], i) => (
-                  <circle key={i} className="ls-bulb" cx={x} cy={y + PAD + 3} r="6.4" fill={nye ? (i % 2 ? "#FFC24B" : "#FFFFFF") : HUES[i % HUES.length]} style={{ animationDelay: ((i * 0.37) % 2.2) + "s" }} />
+                  <g key={i} className="ls-bulb" style={{ color: nye ? (i % 2 ? "#FFB01F" : "var(--ls-pale)") : HUES[i % HUES.length], animationDelay: (i % 3) * -0.6 + "s" }}>
+                    <circle className="ls-halo" cx={x} cy={y + PAD + 4} r="17" />
+                    <circle className="ls-lamp" cx={x} cy={y + PAD + 4} r="8.6" />
+                  </g>
                 ))}
               </svg>
               <svg className="ls-flakes" viewBox="0 0 640 116" width="640" height="116">
                 {FLAKES.map(([x, r, delay], i) => (
-                  <circle key={i} className="ls-flake" cx={x} cy="0" r={r} style={{ animationDelay: delay + "s", animationDuration: 5.5 + (i % 4) * 1.1 + "s" }} />
+                  <circle key={i} className="ls-flake" cx={x} cy="0" r={r * 1.3} style={{ animationDelay: delay + "s", animationDuration: 5.5 + (i % 4) * 1.1 + "s" }} />
+                ))}
+              </svg>
+              <svg data-p="deco" className="ls-deco" viewBox="0 0 640 116" width="640" height="116">
+                <rect className="ls-trunk" x="311" y="104" width="18" height="24" rx="4" />
+                {BAUBLES.map(([x, y, n]) => (
+                  <g key={n} className="ls-bulb" style={{ color: BAUBLE_HUES[n], animationDelay: (n % 3) * -0.6 + "s" }}>
+                    <circle className="ls-halo" cx={x} cy={y} r="13" />
+                    <circle className="ls-lamp" cx={x} cy={y} r="7.5" />
+                  </g>
                 ))}
               </svg>
               <img data-p="snow" className="ls-snow" src={SNOW} alt="" width="640" height="116" decoding="async" />
@@ -198,8 +223,8 @@ export default function LogoShow({ src, season = null, children }) {
 export const LOGO_SHOW_CSS = [
   ".ls { position: relative; display: inline-block; line-height: 0; }",
   ".ls.is-live > img { opacity: 0; }",
-  ".ls-stage { position: absolute; left: 0; width: 640px; height: 116px; transform-origin: 0 0; pointer-events: none; clip-path: inset(-40px -30px -14px -230px); }",
-  ".ls.is-right .ls-stage { clip-path: inset(-40px -230px -14px -30px); }",
+  ".ls-stage { position: absolute; left: 0; width: 640px; height: 116px; transform-origin: 0 0; pointer-events: none; clip-path: inset(-56px -30px -14px -230px); }",
+  ".ls.is-right .ls-stage { clip-path: inset(-56px -230px -14px -30px); }",
   ".ls-stage > * { position: absolute; }",
   ".ls-p { top: 16px; height: 100px; background-repeat: no-repeat; background-size: 640px 100px; filter: var(--logo-filter); transform-origin: 50% 100%; will-change: transform, opacity; display: none; }",
   ".ls.is-live .ls-p { display: block; }",
@@ -210,14 +235,24 @@ export const LOGO_SHOW_CSS = [
   ".ls.is-nye .ls-dot { background: radial-gradient(circle at 36% 32%, #FFF1C9 0 16%, #FFC24B 46%); box-shadow: 0 0 12px rgba(255,194,75,0.7); }",
   ".ls-cart { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; opacity: 0; will-change: transform, opacity; }",
   ".ls-rope { stroke-width: 1; stroke-opacity: 0.55; }",
-  ".ls-lights, .ls-flakes, .ls-snow { left: 0; top: 0; overflow: visible; }",
+  ".ls { --ls-pale: #4F8DFF; }",
+  "[data-theme=\"dark\"] .ls { --ls-pale: #FFFFFF; }",
+  ".ls-lights, .ls-flakes, .ls-snow, .ls-deco { left: 0; top: 0; overflow: visible; }",
+  ".ls-deco { opacity: 0; transform-origin: 320px 60px; }",
+  ".ls-trunk { fill: var(--fg); }",
+  /* on a light page white snow needs an edge to be seen at all: a cold blue shade under it */
+  ".ls-snow { filter: drop-shadow(0 3px 1.5px rgba(58,98,158,0.85)); }",
   ".ls-snow { width: 640px; height: 116px; }",
   "[data-theme=\"dark\"] .ls-snow { filter: brightness(0.86) sepia(0.35) hue-rotate(175deg) saturate(1.6); }",
-  ".ls-wire path { fill: none; stroke: var(--fg); stroke-opacity: 0.38; stroke-width: 1.6; stroke-linecap: round; }",
-  ".ls-bulb { stroke: rgba(20,20,26,0.28); stroke-width: 0.8; animation: lsTwinkle 2.2s ease-in-out infinite; }",
-  "@keyframes lsTwinkle { 0%, 100% { opacity: 1; } 55% { opacity: 0.32; } }",
+  ".ls-wire path { fill: none; stroke: var(--fg); stroke-opacity: 0.5; stroke-width: 2.2; stroke-linecap: round; }",
+  /* a lamp is plainly on, then plainly off: full colour with a glow round it, then a dim bead */
+  ".ls-bulb { animation: lsTwinkle 1.8s ease-in-out infinite; }",
+  ".ls-lamp { fill: currentColor; stroke: rgba(20,20,26,0.35); stroke-width: 1; }",
+  ".ls-halo { fill: currentColor; opacity: 0.34; }",
+  "[data-theme=\"dark\"] .ls-halo { opacity: 0.26; }",
+  "@keyframes lsTwinkle { 0%, 42% { opacity: 1; } 52%, 90% { opacity: 0.14; } 100% { opacity: 1; } }",
   ".ls.is-nye .ls-bulb { animation-duration: 1.1s; }",
-  ".ls-flake { fill: #fff; stroke: #AFC0D6; stroke-width: 0.9; opacity: 0; animation: lsFall 6s linear infinite; }",
+  ".ls-flake { fill: #A9C3EA; stroke: #6A90C8; stroke-width: 1.4; opacity: 0; animation: lsFall 6s linear infinite; }",
   "[data-theme=\"dark\"] .ls-flake { fill: #CFE2FA; stroke: none; }",
   "@keyframes lsFall { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: 0.95; } 80% { opacity: 0.9; } 100% { transform: translate(-22px, 122px); opacity: 0; } }",
   "@media (prefers-reduced-motion: reduce) { .ls-bulb { animation: none; } .ls-flake { display: none; } }",

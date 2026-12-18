@@ -3400,12 +3400,12 @@ function GlobalStyles() {
         .hd header { max-width: 100%; }
         /* folded: the capsule is the logo's — full size and a little larger, with the bag at its end; the menu and
            search give up their room, and the glass turns almost solid so nothing underneath argues with the letters */
-        .hd-logo img { transition: height 0.42s cubic-bezier(0.16,1,0.3,1); }
+        .hd-logo img:not(.ls-snow) { transition: height 0.42s cubic-bezier(0.16,1,0.3,1); }
         .hd-row { transition: padding 0.3s ease; min-height: 36px; }
         .hd.is-folded header { max-width: 262px; border-radius: 999px; background: color-mix(in srgb, var(--bg-soft) 94%, transparent); }
         .hd.is-folded .hd-row { grid-template-columns: 0fr auto 1fr; column-gap: 0; padding-left: 20px; padding-right: 8px; }
         .hd.is-folded .hd-fold { opacity: 0; transform: scale(0.6); pointer-events: none; max-width: 0; min-width: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
-        .hd.is-folded .hd-logo img { height: 28px; }
+        .hd.is-folded .hd-logo img:not(.ls-snow) { height: 28px; }
         /* an empty bag has nothing to show: the capsule is the logo alone. With something in it, the bag stays within reach */
         .hd.is-folded.is-bare header { max-width: 222px; }
         .hd.is-folded.is-bare .hd-row { grid-template-columns: 0fr auto 0fr; padding-left: 20px; padding-right: 20px; }

@@ -3390,6 +3390,10 @@ function GlobalStyles() {
       .hd header { transition: max-width 0.5s cubic-bezier(0.16,1,0.3,1), padding 0.3s ease, border-radius 0.4s ease, transform 0.42s cubic-bezier(0.16,1,0.3,1); }
       /* folding moves things, it never changes the height: a header that grew and shrank would push the page under the finger */
       .hd { overflow-anchor: none; }
+      /* over the page's content the bar must read whatever the browser does with the blur behind it (Safari sometimes
+         leaves it sharp): mostly solid once the page has moved, and solid while the menu is open */
+      .hd.is-over header { background: color-mix(in srgb, var(--bg-soft) 86%, transparent); }
+      .hd.is-menu header { background: color-mix(in srgb, var(--bg-soft) 97%, transparent); }
       .hd-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; }
       .hd-left { justify-self: start; display: flex; align-items: center; }
       .hd-btn { width: 40px; height: 40px; display: inline-grid; place-items: center; flex: none; border-radius: 12px; }
@@ -3805,7 +3809,7 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
   }, []);
 
   return (
-    <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""} ${cartCount > 0 ? "" : "is-bare"}`} data-testid="site-header">
+    <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""} ${cartCount > 0 ? "" : "is-bare"} ${scrolled ? "is-over" : ""} ${menuOpen ? "is-menu" : ""}`} data-testid="site-header">
       <div ref={annRef} className="hd-announce"><div><AnnounceBar navigate={navigate} /></div></div>
       <header className="glass max-w-6xl mx-auto rounded-2xl" style={{ paddingTop: 8, paddingBottom: 8, transform: "translate3d(0, var(--hd-shift, 0px), 0)", willChange: "transform" }}>
         {/* a phone: the menu on the left, the logo in the middle, search and the bag on the right;

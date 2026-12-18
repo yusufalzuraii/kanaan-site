@@ -2797,7 +2797,7 @@ function KanaanShop() {
 
       {isNativeApp ? <AppFootnote /> : <Footer goCatalog={goCatalog} goSale={goSale} />}
       {/* the checkout has its own WhatsApp step, the order's page its own "Ask about this order": the round button would sit on them */}
-      {route.type !== "checkout" && route.type !== "review" && route.type !== "order" && <WhatsAppFab raised={route.type === "product"} product={route.type === "product" ? currentProduct : null} />}
+      {route.type !== "checkout" && route.type !== "review" && route.type !== "order" && route.type !== "product" && <WhatsAppFab raised={route.type === "product"} product={route.type === "product" ? currentProduct : null} />}
       <SearchOverlay
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
@@ -3096,6 +3096,11 @@ function GlobalStyles() {
       .buy-trust { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border); display: grid; gap: 8px; }
       .buy-trust li { display: flex; align-items: center; gap: 9px; font-family: 'Inter', sans-serif; font-size: 13px; color: var(--fg-muted); }
       @media (min-width: 420px) { .buy-trust { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 6px 14px; } .buy-trust li { font-size: 12.5px; gap: 7px; } }
+      .buy-ask { display: flex; align-items: center; gap: 9px; margin-top: 12px; padding: 11px 12px; border-radius: 16px; background: var(--field-bg); border: 1px solid var(--border); font-family: 'Inter', sans-serif; font-size: 13px; line-height: 1.35; color: var(--fg-muted); }
+      [data-theme="light"] .buy-ask { background: var(--bg); }
+      .buy-ask span { flex: 1; min-width: 0; }
+      .buy-ask b { color: var(--fg); font-weight: 600; }
+      .buy-ask svg:first-child { color: var(--teal); }
       .buy-dock { transition: opacity 0.22s ease, translate 0.28s cubic-bezier(0.16,1,0.3,1); }
       .buy-dock.is-away { opacity: 0; translate: 0 24px; pointer-events: none; }
 
@@ -5216,7 +5221,7 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   useEffect(() => {
     const el = ctaRef.current;
     if (!el || typeof IntersectionObserver === "undefined") { setCtaSeen(false); return undefined; }
-    const io = new IntersectionObserver(([e]) => setCtaSeen(e.isIntersecting), { rootMargin: "-72px 0px -8px 0px" });
+    const io = new IntersectionObserver(([e]) => setCtaSeen(e.isIntersecting || e.boundingClientRect.top > 0), { rootMargin: "-72px 0px -8px 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, [product.id]);
@@ -5543,6 +5548,23 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
                 </li>
               ))}
             </ul>
+            {!isNativeApp && (
+              <a
+                href={`https://wa.me/${WHATSAPP_NUMBER}`}
+                onClick={(e) => {
+                  const pick = [COLORS[color]?.label || color, size && `size ${size}`].filter(Boolean).join(", ");
+                  e.currentTarget.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hi ${STORE_NAME}! I'm asking about ${product.name} — ${money(effectivePrice(product))}${pick ? ` (${pick})` : ""}\n${productUrl}`)}`;
+                }}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="buy-ask tap-scale"
+                data-testid="buy-ask"
+              >
+                <MessageCircle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                <span>Not sure about the size or the colour? <b>Ask us on WhatsApp</b></span>
+                <ChevronDown className="w-4 h-4 flex-shrink-0" style={{ transform: "rotate(-90deg)" }} aria-hidden="true" />
+              </a>
+            )}
           </section>
 
           {!outOfStock && welcomeFits(welcomeNow(site), isOnSale(product)) && <WelcomeNote className="mb-6" />}
@@ -6501,9 +6523,9 @@ function WhatsAppFab({ raised, product = null }) {
       </span>
       <span
         className={`glass glass-sheen rounded-full flex items-center justify-center tap-scale ${reducedMotion ? "" : "fab-pulse"}`}
-        style={{ width: 56, height: 56, background: "var(--coral)", borderColor: "rgba(255,255,255,0.35)" }}
+        style={{ width: 46, height: 46, background: "var(--coral)", borderColor: "rgba(255,255,255,0.35)" }}
       >
-        <MessageCircle className="w-6 h-6" style={{ color: "#fff" }} />
+        <MessageCircle className="w-5 h-5" style={{ color: "#fff" }} />
       </span>
     </a>
   );

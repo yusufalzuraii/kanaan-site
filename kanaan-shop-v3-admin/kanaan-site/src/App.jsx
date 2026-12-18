@@ -58,7 +58,7 @@ import { AppHome } from "./home/AppHomes.jsx";
 // the logo, as small files with their version in their names (cached for good): the PNGs were 114 KB and 163 KB,
 // and the header logo was the last thing a phone drew on most pages
 import LOGO_COMPACT from "./assets/logo-compact.webp";
-import FestiveLogo, { festiveNow, FESTIVE_CSS } from "./components/FestiveLogo.jsx";
+import LogoShow, { festiveNow, LOGO_SHOW_CSS } from "./components/LogoShow.jsx";
 import LOGO_FULL from "./assets/logo-full.webp";
 /* false brings back the previous homepage (HomeView) in one line */
 const HOME_3D = true;
@@ -799,9 +799,8 @@ function LogoMark({ variant = "compact", className = "", festive = false }) {
       onError={() => setOk(false)}
     />
   );
-  // the header's logo wears the season (10 Dec → 2 Jan), by itself
-  const season = variant === "compact" && festive ? festiveNow() : null;
-  return season ? <FestiveLogo mode={season}>{img}</FestiveLogo> : img;
+  // the header's logo is alive: its letters come apart and back (and wear the season, 10 Dec → 2 Jan)
+  return variant === "compact" && festive ? <LogoShow src={src} season={festiveNow()}>{img}</LogoShow> : img;
 }
 
 /* ============================================================
@@ -3308,7 +3307,7 @@ function GlobalStyles() {
       :root { --header-h: calc(76px + var(--announce-h, 0px)); }
       @media (min-width: 640px) { :root { --header-h: calc(84px + var(--announce-h, 0px)); } }
       ${SITE_BITS_CSS}
-      ${FESTIVE_CSS}
+      ${LOGO_SHOW_CSS}
       ${APP_PROMO_CSS}
       ${PHOTO_VIEWER_CSS}
       ${REVIEWS_CSS}
@@ -3386,6 +3385,26 @@ function GlobalStyles() {
          scroll frame. Promoting it to its own layer is what stops that
          showing up as stutter on a phone. */
       .header-layer { transform: translateZ(0); will-change: transform; }
+      /* The header (18 Dec 2026): a phone has the menu, the logo in the middle, search and the bag; going down the
+         page it folds into a capsule */
+      .hd header { transition: max-width 0.5s cubic-bezier(0.16,1,0.3,1), padding 0.3s ease, border-radius 0.4s ease, transform 0.42s cubic-bezier(0.16,1,0.3,1); }
+      /* folding moves things, it never changes the height: a header that grew and shrank would push the page under the finger */
+      .hd { overflow-anchor: none; }
+      .hd-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; }
+      .hd-menu { justify-self: start; }
+      .hd-right { justify-self: end; }
+      .hd-fold { transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.16,1,0.3,1); }
+      .hd-announce { transition: transform 0.42s cubic-bezier(0.16,1,0.3,1), opacity 0.25s ease; }
+      @media (min-width: 1024px) { .hd-row { display: flex; justify-content: space-between; gap: 12px; } }
+      @media (max-width: 1023px) {
+        .hd header { max-width: 100%; }
+        .hd.is-folded header { max-width: 232px; border-radius: 999px; }
+        .hd.is-folded .hd-fold { opacity: 0; transform: scale(0.6); pointer-events: none; }
+        .hd.is-folded { --hd-shift: calc(-1 * var(--ann-h, 0px)); pointer-events: none; }
+        .hd.is-folded header { pointer-events: auto; }
+        .hd.is-folded .hd-announce { transform: translateY(-60%); opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) { .hd header, .hd-fold, .hd-announce { transition: none; } }
 
       /* A number quietly counting up is easy to miss entirely. A single
          beat as it lands is what turns it from something happening into
@@ -3725,22 +3744,48 @@ function GlobalStyles() {
    ============================================================ */
 function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, onFavorites, menuOpen, setMenuOpen, goCatalog, navigate }) {
   const [scrolled, setScrolled] = useState(false);
+  // going down the page, a phone's header folds into a small capsule (the logo and the bag) and the bar above it
+  // steps away, so the pieces get the screen; it opens again as soon as the page is pulled back up
+  const [folded, setFolded] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 12);
+      if (y < 90) setFolded(false);
+      else if (y - last > 10) setFolded(true);
+      else if (last - y > 10) setFolded(false);
+      if (Math.abs(y - last) > 10) last = y;
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // how far the capsule rises when it folds: the height of the bar above it
+  const hdRef = useRef(null), annRef = useRef(null);
+  useEffect(() => {
+    const el = annRef.current, box = hdRef.current;
+    if (!el || !box) return;
+    const set = () => { const h = box.querySelector("header"); box.style.setProperty("--ann-h", `${h ? Math.max(0, h.offsetTop - el.offsetTop) : el.offsetHeight}px`); };
+    set();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(set); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer">
-      <AnnounceBar navigate={navigate} />
-      <header className="glass max-w-6xl mx-auto rounded-2xl transition-all duration-300" style={{ paddingTop: scrolled ? 8 : 12, paddingBottom: scrolled ? 8 : 12, transform: "translateZ(0)", willChange: "transform" }}>
-        {/* a narrow phone: the logo a size down and the icons closer, so the
-            logo never runs into the day/night switch */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5">
-          <button onClick={onHome} className="flex items-center tap-scale shrink-0" aria-label={STORE_NAME}>
-            <LogoMark variant="compact" className="h-5 min-[400px]:h-6 sm:h-8 w-auto" festive />
+    <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""}`} data-testid="site-header">
+      <div ref={annRef} className="hd-announce"><div><AnnounceBar navigate={navigate} /></div></div>
+      <header className="glass max-w-6xl mx-auto rounded-2xl" style={{ paddingTop: scrolled ? 8 : 12, paddingBottom: scrolled ? 8 : 12, transform: "translate3d(0, var(--hd-shift, 0px), 0)", willChange: "transform" }}>
+        {/* a phone: the menu on the left, the logo in the middle, search and the bag on the right;
+            a computer: the logo, the sections, then the tools */}
+        <div className="hd-row px-3 sm:px-5">
+          <button className="hd-menu hd-fold lg:hidden p-2 tap-scale" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu" aria-expanded={menuOpen} tabIndex={folded && !menuOpen ? -1 : 0}>
+            {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <button onClick={onHome} className="hd-logo flex items-center tap-scale shrink-0" aria-label={STORE_NAME}>
+            <LogoMark variant="compact" className="h-6 sm:h-8 w-auto" festive />
           </button>
 
           <nav className="hidden lg:flex items-center gap-5 font-body text-sm">
@@ -3751,9 +3796,9 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
             </button>
           </nav>
 
-          <div className="flex items-center gap-1 min-[400px]:gap-2.5">
-            <SegmentedToggle />
-            <button onClick={onSearch} className="p-2 tap-scale hover:text-coral transition-colors" aria-label="Search products">
+          <div className="hd-right flex items-center gap-1 min-[400px]:gap-2">
+            <span className="hidden lg:block"><SegmentedToggle /></span>
+            <button onClick={onSearch} className="hd-fold p-2 tap-scale hover:text-coral transition-colors" aria-label="Search products" tabIndex={folded && !menuOpen ? -1 : 0}>
               <Search className="w-5 h-5" />
             </button>
             {/* the pieces you saved with the heart, on the website too */}
@@ -3773,9 +3818,6 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
                 </span>
               )}
             </button>
-            <button className="lg:hidden p-2 tap-scale" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu" aria-expanded={menuOpen}>
-              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
           </div>
         </div>
 
@@ -3794,6 +3836,10 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
                 <User className="w-3.5 h-3.5" /> My Kanaan — orders &amp; sizes
               </button>
             )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted">Light or dark</span>
+              <SegmentedToggle />
+            </div>
             <div className="border-t pt-2.5 mt-0.5 flex flex-col gap-2.5" style={{ borderColor: "var(--border)" }}>
               {CATEGORIES.map((c) => {
                 const subs = subsFor(c.id);

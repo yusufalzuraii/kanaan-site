@@ -3394,19 +3394,22 @@ function GlobalStyles() {
       .hd-left { justify-self: start; display: flex; align-items: center; }
       .hd-btn { width: 40px; height: 40px; display: inline-grid; place-items: center; flex: none; border-radius: 12px; }
       .hd-ic { width: 22px; height: 22px; }
+      /* the four marks are drawn to one height and stand on one line: the bag is a tall drawing, so it is set a touch smaller */
+      .hd-ic.is-bag { width: 20px; height: 20px; }
       @media (min-width: 1024px) { .hd-left, .hd-phone-only { display: none; } }
       @media (max-width: 1023px) { .hd-wide-only { display: none; } }
       @media (max-width: 359px) { .hd-tiny-hide { display: none; } }
       .hd-count { position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; font-size: 10px; line-height: 17px; text-align: center; font-family: var(--font-num, inherit); }
-      /* the menu mark: a hanger; open, it swings away and an X takes its place */
-      .hd-burger { position: relative; width: 24px; height: 24px; display: block; }
-      .hd-burger svg { width: 24px; height: 24px; transform-origin: 50% 22%; transition: transform 0.42s cubic-bezier(0.16,1,0.3,1), opacity 0.2s ease; }
-      .hd-burger i { position: absolute; left: 3px; top: 11px; width: 18px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0; transition: transform 0.42s cubic-bezier(0.16,1,0.3,1), opacity 0.2s ease; }
-      .hd-burger.is-open svg { opacity: 0; transform: rotate(70deg) scale(0.6); }
-      .hd-burger.is-open i { opacity: 1; }
-      .hd-burger.is-open i:first-of-type { transform: rotate(45deg); }
-      .hd-burger.is-open i:last-of-type { transform: rotate(-45deg); }
-      .hd-btn:active .hd-burger svg { transform: rotate(-14deg); }
+      /* the menu mark: two lines, the lower one shorter, as heavy as the other marks' strokes */
+      .hd-burger { position: relative; width: 22px; height: 22px; display: block; }
+      .hd-burger i { position: absolute; left: 2px; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.38s cubic-bezier(0.16,1,0.3,1), width 0.3s ease, top 0.38s cubic-bezier(0.16,1,0.3,1); }
+      .hd-burger i:first-child { top: 6.5px; width: 18px; }
+      .hd-burger i:last-child { top: 13.5px; width: 11px; }
+      .hd-burger.is-open i { top: 10px; width: 18px; }
+      .hd-burger.is-open i:first-child { transform: rotate(45deg); }
+      .hd-burger.is-open i:last-child { transform: rotate(-45deg); }
+      /* while the menu is open its tools never step aside for the logo's cart */
+      .hd-left:has(.hd-burger.is-open) { opacity: 1 !important; transform: none !important; }
       .hd-right { justify-self: end; }
       .hd-fold { transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.16,1,0.3,1), width 0.35s cubic-bezier(0.16,1,0.3,1); }
       .hd-announce { transition: transform 0.42s cubic-bezier(0.16,1,0.3,1), opacity 0.25s ease; }
@@ -3804,21 +3807,15 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
   return (
     <div ref={hdRef} className={`sticky top-0 z-40 px-3 sm:px-6 pt-3 header-layer hd ${folded && !menuOpen ? "is-folded" : ""} ${cartCount > 0 ? "" : "is-bare"}`} data-testid="site-header">
       <div ref={annRef} className="hd-announce"><div><AnnounceBar navigate={navigate} /></div></div>
-      <header className="glass max-w-6xl mx-auto rounded-2xl" style={{ paddingTop: scrolled ? 8 : 12, paddingBottom: scrolled ? 8 : 12, transform: "translate3d(0, var(--hd-shift, 0px), 0)", willChange: "transform" }}>
+      <header className="glass max-w-6xl mx-auto rounded-2xl" style={{ paddingTop: 8, paddingBottom: 8, transform: "translate3d(0, var(--hd-shift, 0px), 0)", willChange: "transform" }}>
         {/* a phone: the menu on the left, the logo in the middle, search and the bag on the right;
             a computer: the logo, the sections, then the tools */}
         <div className="hd-row px-2 sm:px-4">
           {/* a phone: two tools on each side of the logo, every one in the same 40 px box with the same line weight */}
           <div className="hd-left">
             <button className="hd-btn hd-fold tap-scale" onClick={() => setMenuOpen((v) => !v)} aria-label={menuOpen ? "Close the menu" : "Menu"} aria-expanded={menuOpen} tabIndex={folded && !menuOpen ? -1 : 0}>
-              {/* the menu mark is a clothes hanger — the shop's own sign, and the A of the logo with a bar under it; it turns into an X while the menu is open */}
-              <span className={`hd-burger ${menuOpen ? "is-open" : ""}`} aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 8.6V7.3a2.3 2.3 0 1 0-2.3-2.3" />
-                  <path d="M12 8.6l8.6 6.3a1.5 1.5 0 0 1-.9 2.7H4.3a1.5 1.5 0 0 1-.9-2.7z" />
-                </svg>
-                <i /><i />
-              </span>
+              {/* the menu mark: two lines, the lower one shorter; they cross into an X while the menu is open */}
+              <span className={`hd-burger ${menuOpen ? "is-open" : ""}`} aria-hidden="true"><i /><i /></span>
             </button>
             <button onClick={onSearch} className="hd-btn hd-fold tap-scale" aria-label="Search products" tabIndex={folded && !menuOpen ? -1 : 0}>
               <Search className="hd-ic" strokeWidth={1.9} />
@@ -3850,7 +3847,7 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
             {/* My Kanaan (the website): from tablets up here, on a phone in the menu */}
             {!isNativeApp && <AccountLink navigate={navigate} className="hidden sm:inline-flex" />}
             <button onClick={onCart} className={`hd-btn relative tap-scale hover:text-coral transition-colors ${cartCount > 0 ? "" : "hd-fold"}`} aria-label="Cart" tabIndex={folded && !menuOpen && !cartCount ? -1 : 0}>
-              <ShoppingBag className="hd-ic" strokeWidth={1.9} />
+              <ShoppingBag className="hd-ic is-bag" strokeWidth={2} />
               {cartCount > 0 && <span className="hd-count bg-coral text-white">{cartCount}</span>}
             </button>
           </div>

@@ -161,6 +161,16 @@ export default function LogoShow({ src, season = null, children }) {
           { offset: Math.min(1, b + 0.03), opacity: 0 }, { offset: Math.min(1, b + 0.06), opacity: 1 }, { offset: 1, opacity: 1 },
         ]);
       }
+      // on a phone the cart works where the menu and search stand: they step back while it passes, then return
+      const way = dir < 0 ? st.closest(".hd-row") && st.closest(".hd-row").querySelector(".hd-left") : null;
+      if (way) {
+        const rest = season ? 16 : 20, a0 = rest / LOOP, a1 = (rest + 0.35) / LOOP, b0 = (rest + 3.4) / LOOP, b1 = (rest + 3.85) / LOOP;
+        anims.push(way.animate([
+          { offset: 0, opacity: 1, transform: "translateX(0px)" }, { offset: a0, opacity: 1, transform: "translateX(0px)", easing: SOFT },
+          { offset: a1, opacity: 0, transform: "translateX(-10px)" }, { offset: b0, opacity: 0, transform: "translateX(-10px)", easing: OUT },
+          { offset: b1, opacity: 1, transform: "translateX(0px)" }, { offset: 1, opacity: 1, transform: "translateX(0px)" },
+        ], opts));
+      }
       anims.forEach((an) => { an.currentTime = start * 1000; });
       setLive(true);
     } catch { anims.forEach((an) => an.cancel()); return undefined; }

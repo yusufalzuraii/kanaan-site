@@ -45,6 +45,8 @@ import {
   Gift,
   User,
   Banknote,
+  Ruler,
+  RefreshCw,
 } from "lucide-react";
 /* The website's homepage: the Kanaan shop in 3D, walked into as you
    scroll (and /lab, the same page with a switch between the three
@@ -69,7 +71,7 @@ import { ReviewPage, ProductReviews, RatingLine, CardStars, REVIEWS_CSS } from "
 import { AccountPage, TrackPage, BackInStock, AccountLink, useMemberSync, useMe, MEMBERS_CSS } from "./components/Members.jsx";
 /* The shopper's own sizes (learnt from the bag, kept on the device) and what to wear a piece with */
 import { rememberSize, mySizeFor, sizeKind, useMySizes, sizeNorm, sizeOrder } from "./lib/mySize.js";
-import { completeTheLook } from "./lib/look.js";
+import { lookSlots, moreLikeThis } from "./lib/look.js";
 import { startInsight, insightView, insightPiece, insight, insightCart, flush as flushInsight } from "./lib/insight.js";
 /* The product photos full screen: pinch / double-tap to zoom, swipe between them */
 import PhotoViewer, { PHOTO_VIEWER_CSS } from "./components/PhotoViewer.jsx";
@@ -1739,36 +1741,49 @@ function SearchThumb({ product }) {
    in the details column on desktop.
    ============================================================ */
 function ColorPicker({ product, color, onPick }) {
+  const name = (key) => COLORS[key]?.label || key;
+  // one colour: said, not asked
+  if (product.colors.length < 2) {
+    return (
+      <p className="buy-label buy-one" data-testid="buy-colour">
+        Colour <b>{name(color)}</b>
+        <span className="buy-dot" style={{ background: swatchBackground(color) }} aria-hidden="true" />
+      </p>
+    );
+  }
   return (
     <>
-      <p className="font-body text-sm font-medium mb-2">
-        Color: {COLORS[color]?.label || color}
-        {!colorHasStock(product, color) && <span className="text-muted"> — out of stock</span>}
-      </p>
-      <div className="flex gap-2 flex-wrap">
+      <div className="buy-head">
+        <p className="buy-label" data-testid="buy-colour">
+          Colour <b>{name(color)}</b>
+          {!colorHasStock(product, color) && <span> · sold out</span>}
+        </p>
+        <span className="buy-count font-num">{product.colors.length} colours</span>
+      </div>
+      <div className="buy-colors" role="radiogroup" aria-label="Colour" data-no-swipe>
         {product.colors.map((key) => {
           const inStock = colorHasStock(product, key);
+          const photo = getImagesForColor(product, key)[0];
+          const mine = photo && photo.color === key ? photo.url : null;
           return (
             <button
               key={key}
-              onClick={() => onPick(key)}
-              disabled={!inStock}
-              className="relative w-9 h-9 rounded-full border-2 tap-scale"
-              style={{
-                borderColor: color === key ? "var(--coral)" : "transparent",
-                boxShadow: "0 0 0 1px var(--border)",
-                opacity: inStock ? 1 : 0.35,
-                cursor: inStock ? "pointer" : "not-allowed",
-              }}
-              aria-label={`${COLORS[key]?.label || key}${inStock ? "" : " (out of stock)"}`}
-              title={inStock ? COLORS[key]?.label || key : `${COLORS[key]?.label || key} — out of stock`}
+              type="button"
+              role="radio"
+              aria-checked={color === key}
+              onClick={() => { onPick(key); hapticLight(); }}
+              className={`buy-color tap-scale ${color === key ? "is-on" : ""} ${inStock ? "" : "is-out"}`}
+              aria-label={`${name(key)}${inStock ? "" : " (sold out)"}`}
+              title={inStock ? name(key) : `${name(key)} — sold out`}
+              data-testid={`colour-${key}`}
             >
-              <span className="block w-full h-full rounded-full" style={{ background: swatchBackground(key) }} />
-              {!inStock && (
-                <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                  <span style={{ width: "120%", height: 1.5, background: "var(--fg)", transform: "rotate(-45deg)", opacity: 0.7 }} />
-                </span>
+              {mine ? (
+                <img src={thumbUrlFor(mine) || mine} alt="" width="56" height="70" loading="lazy" decoding="async" onError={photoFallback(mine)} />
+              ) : (
+                <span className="sw" style={{ background: swatchBackground(key) }} />
               )}
+              {mine && <span className="buy-dot is-corner" style={{ background: swatchBackground(key) }} aria-hidden="true" />}
+              {!inStock && <span className="buy-slash" aria-hidden="true" />}
             </button>
           );
         })}
@@ -2737,7 +2752,7 @@ function KanaanShop() {
         )}
         {route.type === "privacy" && <PrivacyPolicyView />}
         {route.type === "product" && currentProduct && (
-          <ProductView product={currentProduct} products={products} addToCart={addToCart} openProduct={openProduct} liked={likes.includes(currentProduct.id)} toggleLike={() => toggleLike(currentProduct.id)} likes={likes} onLike={toggleLike} />
+          <ProductView product={currentProduct} products={products} addToCart={addToCart} openProduct={openProduct} liked={likes.includes(currentProduct.id)} toggleLike={() => toggleLike(currentProduct.id)} goCatalog={goCatalog} />
         )}
         {route.type === "product" && !currentProduct && catalogLoading && (
           <div className="max-w-lg mx-auto px-6 py-24 text-center">
@@ -3039,6 +3054,51 @@ function GlobalStyles() {
       .size-nudge { animation: sizeNudge 0.5s ease; box-shadow: 0 0 0 2px var(--coral); border-radius: 22px; }
       .pick-cta { transition: background 0.25s ease, color 0.25s ease, transform 0.2s ease; }
 
+      /* The product page's buy box: colour, size and the button in one place (18 Dec 2026) */
+      .buy { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 26px; padding: 18px 16px 14px; }
+      @media (min-width: 768px) { .buy { padding: 22px 22px 16px; } }
+      .buy-row + .buy-row { margin-top: 18px; }
+      .buy-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; min-height: 24px; }
+      .buy-label { font-family: 'Inter', sans-serif; font-size: 14px; color: var(--fg-muted); display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .buy-label b { color: var(--fg); font-weight: 600; font-size: 15px; }
+      .buy-label b.font-num { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px; }
+      .buy-label b.is-ask { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px; }
+      .buy-count { font-size: 12px; color: var(--fg-muted); flex-shrink: 0; }
+      .buy-dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); flex-shrink: 0; }
+      .buy-dot.is-corner { position: absolute; right: 5px; bottom: 5px; width: 12px; height: 12px; box-shadow: 0 0 0 1.5px #fff; }
+      .buy-colors { display: flex; gap: 10px; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+      .buy-colors::-webkit-scrollbar { display: none; }
+      .buy-color { flex: 0 0 auto; position: relative; border-radius: 16px; line-height: 0; transition: box-shadow 0.18s ease, transform 0.18s ease; }
+      .buy-color img, .buy-color .sw { display: block; width: 56px; height: 70px; border-radius: 16px; object-fit: cover; background: var(--field-bg); }
+      .buy-color.is-on { box-shadow: 0 0 0 2px var(--bg-soft), 0 0 0 4px var(--coral); }
+      .buy-color.is-out img, .buy-color.is-out .sw { opacity: 0.4; }
+      .buy-slash { position: absolute; left: 50%; top: 50%; width: 120%; height: 1.5px; background: var(--fg); opacity: 0.55; transform: translate(-50%, -50%) rotate(-52deg); }
+      .buy-guide { display: inline-flex; align-items: center; gap: 5px; font-family: 'Inter', sans-serif; font-size: 13px; color: var(--coral-text); min-height: 32px; flex-shrink: 0; }
+      .buy-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 8px; }
+      @media (min-width: 768px) { .buy-sizes { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); } }
+      .buy-size { position: relative; height: 54px; border-radius: 16px; border: 1px solid var(--border); background: var(--field-bg); color: var(--fg); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease; }
+      [data-theme="light"] .buy-size { background: var(--bg); }
+      .buy-size .n { font-size: 17px; line-height: 1; }
+      .buy-size .left { font-family: 'Inter', sans-serif; font-size: 10.5px; line-height: 1; margin-top: 5px; color: var(--coral-text); font-weight: 500; }
+      .buy-size.is-on { background: var(--fg); color: var(--bg); border-color: var(--fg); animation: sizeSpring 0.38s cubic-bezier(0.16,1,0.3,1); }
+      .buy-size.is-on .left { color: inherit; opacity: 0.8; }
+      .buy-size.is-out, [data-theme="light"] .buy-size.is-out { background: transparent; border-style: dashed; color: var(--fg-muted); }
+      .buy-size.is-out .n { text-decoration: line-through; opacity: 0.75; }
+      .buy-size.is-out:disabled { cursor: not-allowed; opacity: 0.5; }
+      .buy-size.is-want { border-style: solid; border-color: var(--fg); color: var(--fg); }
+      .buy-size .bell { position: absolute; top: 6px; left: 7px; width: 11px; height: 11px; opacity: 0.6; }
+      .buy-note { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-family: 'Inter', sans-serif; font-size: 12.5px; line-height: 1.35; color: var(--fg-muted); }
+      .buy-cta { display: flex; align-items: center; gap: 10px; }
+      .buy-add { min-height: 52px; font-size: 16px; }
+      .buy-add.is-wait { background: var(--field-bg); border: 1px solid var(--border); color: var(--fg); }
+      [data-theme="light"] .buy-add.is-wait { background: var(--bg); }
+      .buy-qty { border: 1px solid var(--border); }
+      .buy-trust { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+      .buy-trust li { display: flex; align-items: center; gap: 9px; font-family: 'Inter', sans-serif; font-size: 13px; color: var(--fg-muted); }
+      @media (min-width: 420px) { .buy-trust { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 6px 14px; } .buy-trust li { font-size: 12.5px; gap: 7px; } }
+      .buy-dock { transition: opacity 0.22s ease, translate 0.28s cubic-bezier(0.16,1,0.3,1); }
+      .buy-dock.is-away { opacity: 0; translate: 0 24px; pointer-events: none; }
+
       /* The shopper's own size: one coral dot, on the size itself and on the line that offers it */
       .my-size-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--coral); flex-shrink: 0; box-shadow: 0 0 0 3px rgba(255,69,34,0.16); }
       .my-size-dot.is-corner { position: absolute; top: 5px; right: 6px; box-shadow: none; }
@@ -3047,24 +3107,54 @@ function GlobalStyles() {
       .my-size-hint.is-out { background: var(--field-bg); color: var(--fg-muted); border: 1px solid var(--border); }
       .my-size-hint.is-out b { color: inherit; }
 
-      /* Complete the look: the outfit in one row, piece + piece + piece (every photo the same size) */
-      .look-row { --lw: clamp(120px, 36vw, 210px); display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding: 3px 3px 8px; margin: 0 -3px; scrollbar-width: none; list-style: none; }
-      .look-row::-webkit-scrollbar { display: none; }
-      .look-item { position: relative; flex: 0 0 var(--lw); width: var(--lw); scroll-snap-align: start; min-width: 0; }
-      .look-item + .look-item { margin-left: 30px; }
-      .look-plus { position: absolute; left: -30px; width: 30px; top: calc(var(--lw) * 0.625 - 14px); text-align: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; line-height: 28px; color: var(--fg-muted); }
-      .look-open { display: block; width: 100%; text-align: left; }
-      .look-art { aspect-ratio: 4 / 5; border-radius: 20px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); display: grid; place-items: center; }
-      .look-art img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s cubic-bezier(0.16,1,0.3,1); }
-      .look-open:hover .look-art img { transform: scale(1.04); }
-      .look-item.is-this .look-art { box-shadow: 0 0 0 2px var(--fg); border-color: transparent; }
-      .look-name { margin-top: 10px; font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .look-item.is-this .look-name { color: var(--fg-muted); }
-      .look-price { margin-top: 2px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+      /* Complete the look: the outfit as one board that fits the screen; and the shelf of more like it */
+      .lk, .also { margin-top: 56px; }
+      .lk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+      .lk-sub { margin-top: 3px; font-family: 'Inter', sans-serif; font-size: 13px; line-height: 1.35; color: var(--fg-muted); }
+      .lk-sum { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; font-family: 'Inter', sans-serif; font-size: 12px; color: var(--fg-muted); line-height: 1.2; }
+      .lk-sum b { font-size: 22px; color: var(--fg); font-weight: 700; line-height: 1.15; }
+      .lk-board { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
+      .lk-tile { position: relative; min-width: 0; display: flex; flex-direction: column; }
+      .lk-art { position: relative; aspect-ratio: 4 / 5; border-radius: 22px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); display: grid; place-items: center; }
+      .lk-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.5s cubic-bezier(0.16,1,0.3,1); }
+      .lk-open { position: absolute; inset: 0; display: grid; place-items: center; animation: lkIn 0.34s cubic-bezier(0.16,1,0.3,1); }
+      .lk-open:hover img { transform: scale(1.04); }
+      @keyframes lkIn { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+      .lk-board.n2 .lk-tile.is-this { grid-row: span 2; }
+      .lk-board.n2 .lk-tile.is-this .lk-art { flex: 1 1 auto; aspect-ratio: auto; min-height: 0; }
+      .lk-tile.is-this .lk-art { box-shadow: 0 0 0 2px var(--fg); border-color: transparent; }
+      .lk-tile.is-this .lk-art img { position: absolute; inset: 0; }
+      .lk-role { position: absolute; left: 9px; top: 9px; z-index: 2; padding: 4px 10px; border-radius: 999px; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 600; line-height: 1.3; background: rgba(255,255,255,0.86); color: #14141A; pointer-events: none; }
+      .lk-role.is-this { background: #14141A; color: #fff; }
+      .lk-role.is-sale { background: var(--coral); color: #fff; }
+      .lk-swap { position: absolute; right: 9px; top: 9px; z-index: 2; width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: var(--fg); }
+      .lk-swap::before { content: ""; position: absolute; inset: -5px; }
+      .lk-swap:active svg { transform: rotate(180deg); }
+      .lk-swap svg { transition: transform 0.35s cubic-bezier(0.16,1,0.3,1); }
+      .lk-name { margin-top: 9px; font-family: 'Inter', sans-serif; font-size: 13.5px; font-weight: 500; line-height: 1.3; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .lk-name.is-two { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.6em; }
+      .lk-price { margin-top: 2px; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .look-fit { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--coral-text); font-family: 'Inter', sans-serif; font-weight: 600; }
       .look-fit .my-size-dot { width: 6px; height: 6px; box-shadow: none; }
-      @media (min-width: 640px) { .look-row { --lw: 190px; } .look-plus { font-size: 26px; } }
-      @media (prefers-reduced-motion: reduce) { .look-art img { transition: none; } .look-open:hover .look-art img { transform: none; } }
+      @media (min-width: 768px) {
+        .lk-board { gap: 18px; grid-template-columns: repeat(4, 1fr); }
+        .lk-board.n2 .lk-tile.is-this { grid-row: auto; }
+        .lk-board.n2 .lk-tile.is-this .lk-art { flex: none; aspect-ratio: 4 / 5; }
+      }
+      .also-all { display: inline-flex; align-items: center; gap: 5px; font-family: 'Inter', sans-serif; font-size: 13px; color: var(--coral-text); flex-shrink: 0; min-height: 32px; }
+      .also-rail { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 43%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 16px; scrollbar-width: none; padding: 2px 16px 8px; margin: 0 -16px; -webkit-overflow-scrolling: touch; }
+      .also-rail::-webkit-scrollbar { display: none; }
+      .also-card { scroll-snap-align: start; min-width: 0; }
+      .also-colours { font-family: 'Inter', sans-serif; font-size: 11.5px; color: var(--fg-muted); margin-left: auto; }
+      .also-card.is-all { display: flex; }
+      .also-more { flex: 1; aspect-ratio: 4 / 5; align-self: flex-start; border-radius: 22px; border: 1px dashed var(--border); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-family: 'Inter', sans-serif; font-size: 13.5px; font-weight: 500; color: var(--fg); padding: 10px; text-align: center; }
+      .also-more-ring { width: 46px; height: 46px; border-radius: 999px; background: var(--fg); color: var(--bg); display: grid; place-items: center; }
+      @media (min-width: 640px) { .also-rail { grid-auto-columns: 30%; } }
+      @media (min-width: 1024px) {
+        .also-rail { grid-auto-flow: row; grid-template-columns: repeat(5, 1fr); gap: 20px 16px; overflow: visible; margin: 0; padding: 0; }
+        .also-card.is-all { display: none; }
+      }
+      @media (prefers-reduced-motion: reduce) { .lk-art img, .lk-swap svg { transition: none; } .lk-open { animation: none; } .lk-open:hover img { transform: none; } }
 
       /* The catalog's size row and sort */
       .cat-sizes { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: 0 -2px; }
@@ -3490,7 +3580,7 @@ function GlobalStyles() {
       .sale-card:hover { transform: translateY(-3px); border-color: rgba(255,69,34,0.9); }
 
       @media (prefers-reduced-motion: reduce) {
-        .pick-backdrop, .pick-sheet, .pick-size, .pick-size.is-on, .size-nudge,
+        .pick-backdrop, .pick-sheet, .pick-size, .pick-size.is-on, .size-nudge, .buy-size.is-on,
         .mesh-blob, .hero-fade-1, .hero-fade-2, .hero-fade-3, .hero-fade-4, .dock-in, .fab-pulse::before, .search-fade, .search-rise, .sale-glow, .promise-divider, .skeleton::after, .marquee-track, .photo-settle, .swipe-hint, .hero-float, .page-in, .count-landed { animation: none !important; }
         .kinetic-line > span { animation: none !important; transform: none !important; }
         .promise-chip, .promise-chip::after { animation: none !important; }
@@ -4823,43 +4913,114 @@ function SizeGuideModal({ category, onClose }) {
    is left in each, and an "Add to cart" that only lights up once a size is
    chosen. Tapping it without a size shakes the sizes. Swipe it down, tap
    outside or press Esc to close. */
-/* Complete the look: this piece, then what goes with it (from lib/look.js), laid out as one outfit —
-   piece + piece + piece — with what it all comes to. A piece left in the shopper's own size says so. */
-function CompleteTheLook({ product, color, look, openProduct }) {
+/* Complete the look (since 18 Dec 2026): the outfit as one board that fits the screen — this piece, and one piece
+   for each part that completes it (a top, shoes, a layer), picked by lib/look.js. Each can be swapped for the next
+   best match with one tap, opened, or put in the bag from here (the size sheet). The sum follows the board. */
+function lookPhoto(p) {
+  const c = (p.colors || []).find((k) => colorHasStock(p, k)) || (p.colors || [])[0];
+  return (c && getImagesForColor(p, c)[0]?.url) || getImageList(p)[0]?.url || null;
+}
+function CompleteTheLook({ product, color, slots, openProduct }) {
   const sizes = useMySizes();
-  const total = effectivePrice(product) + look.reduce((a, p) => a + effectivePrice(p), 0);
+  const quickAdd = useContext(QuickAddCtx);
+  const [turn, setTurn] = useState({});
+  useEffect(() => { setTurn({}); }, [product.id]);
+  const chosen = slots.map((sl) => sl.picks[(turn[sl.family] || 0) % sl.picks.length]);
+  const total = effectivePrice(product) + chosen.reduce((a, p) => a + effectivePrice(p), 0);
   const first = getImagesForColor(product, color)[0]?.url;
+  const swap = (sl) => { hapticLight(); setTurn((t) => ({ ...t, [sl.family]: ((t[sl.family] || 0) + 1) % sl.picks.length })); };
   return (
-    <section className="mt-16" aria-labelledby="look-h" data-testid="complete-the-look">
-      <div className="flex items-baseline justify-between gap-3 mb-5">
-        <h2 id="look-h" className="font-display font-bold text-xl">Complete the look</h2>
-        <p className="font-body text-sm text-muted whitespace-nowrap">All together <span className="font-num text-fg">{money(total)}</span></p>
+    <section className="lk" aria-labelledby="look-h" data-testid="complete-the-look">
+      <div className="lk-head">
+        <div className="min-w-0">
+          <h2 id="look-h" className="font-display font-bold text-xl">Complete the look</h2>
+          <p className="lk-sub">Picked to go with it. Not your taste? Swap a piece.</p>
+        </div>
+        <p className="lk-sum" aria-live="polite"><span>{chosen.length + 1} pieces</span><b className="font-num" data-testid="look-total">{money(total)}</b></p>
       </div>
-      <ol className="look-row">
-        <li className="look-item is-this">
-          <div className="look-art">{first ? <img src={thumbUrlFor(first) || first} alt="" loading="lazy" onError={(e) => { if (first && e.currentTarget.src !== new URL(first, location.href).href) e.currentTarget.src = first; }} /> : <Shirt className="w-6 h-6 text-muted" />}</div>
-          <p className="look-name">This piece</p>
-          <p className="look-price font-num">{money(effectivePrice(product))}</p>
+      <ol className={`lk-board n${chosen.length}`} data-no-swipe>
+        <li className="lk-tile is-this">
+          <div className="lk-art">
+            {first ? <img src={thumbUrlFor(first) || first} alt="" loading="lazy" decoding="async" onError={photoFallback(first)} /> : <Shirt className="w-6 h-6 text-muted" />}
+            <span className="lk-role is-this">This piece</span>
+          </div>
+          <p className="lk-name">{product.name}</p>
+          <p className="lk-price font-num"><span className={product.discount > 0 ? "text-coral" : ""}>{money(effectivePrice(product))}</span></p>
         </li>
-        {look.map((p) => {
-          const img = getImageList(p)[0]?.url;
-          const mine = mySizeFor(p, sizes);
-          const fits = mine && p.colors.some((c) => stockFor(p, c, mine) > 0);
+        {slots.map((sl, n) => {
+          const pc = chosen[n];
+          const img = lookPhoto(pc);
+          const mine = mySizeFor(pc, sizes);
+          const fits = mine && pc.colors.some((c) => stockFor(pc, c, mine) > 0);
           return (
-            <li key={p.id} className="look-item">
-              <span className="look-plus" aria-hidden="true">+</span>
-              <button type="button" onClick={() => openProduct(p)} className="look-open tap-scale" aria-label={`${p.name}, ${money(effectivePrice(p))}${fits ? `, in your size ${mine}` : ""}`}>
-                <div className="look-art">{img ? <img src={thumbUrlFor(img) || img} alt="" loading="lazy" onError={(e) => { if (e.currentTarget.src !== new URL(img, location.href).href) e.currentTarget.src = img; }} /> : <Shirt className="w-6 h-6 text-muted" />}</div>
-                <p className="look-name">{p.name}</p>
-                <p className="look-price font-num">
-                  <span className={p.discount > 0 ? "text-coral" : ""}>{money(effectivePrice(p))}</span>
-                  {fits && <span className="look-fit"><span className="my-size-dot" aria-hidden="true" />{mine}</span>}
-                </p>
-              </button>
+            <li key={sl.family} className="lk-tile" data-testid={`look-${sl.family}`}>
+              <div className="lk-art">
+                <button type="button" key={pc.id} onClick={() => openProduct(pc)} className="lk-open" aria-label={`${sl.role}: ${pc.name}, ${money(effectivePrice(pc))}${fits ? `, in your size ${mine}` : ""}`}>
+                  {img ? <img src={thumbUrlFor(img) || img} alt="" loading="lazy" decoding="async" onError={photoFallback(img)} /> : <Shirt className="w-6 h-6 text-muted" />}
+                </button>
+                <span className="lk-role">{sl.role}</span>
+                {sl.picks.length > 1 && (
+                  <button type="button" className="lk-swap glass tap-scale" onClick={() => swap(sl)} aria-label={`Another ${sl.role.toLowerCase()} (${sl.picks.length} to try)`} data-testid={`look-swap-${sl.family}`}>
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                )}
+                {quickAdd && <QuickAddButton product={pc} onOpen={quickAdd} />}
+              </div>
+              <p className="lk-name">{pc.name}</p>
+              <p className="lk-price font-num">
+                <span className={pc.discount > 0 ? "text-coral" : ""}>{money(effectivePrice(pc))}</span>
+                {fits && <span className="look-fit"><span className="my-size-dot" aria-hidden="true" />{mine}</span>}
+              </p>
             </li>
           );
         })}
       </ol>
+    </section>
+  );
+}
+
+/* More of the same kind: a shelf that slides sideways on a phone (two and a bit across, so it says "there is more"),
+   two full rows on a computer. Each piece opens, or goes in the bag from here. */
+function AlsoRail({ title, pieces, openProduct, seeAll, seeAllLabel }) {
+  const quickAdd = useContext(QuickAddCtx);
+  return (
+    <section className="also" aria-labelledby="also-h" data-testid="also-like">
+      <div className="flex items-baseline justify-between gap-3 mb-4">
+        <h2 id="also-h" className="font-display font-bold text-xl">{title}</h2>
+        {seeAll && <button type="button" onClick={seeAll} className="also-all tap-scale">{seeAllLabel} <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}
+      </div>
+      <ul className="also-rail" data-no-swipe>
+        {pieces.map((pc) => {
+          const img = lookPhoto(pc);
+          const out = pc.soldOut || !productHasStock(pc);
+          return (
+            <li key={pc.id} className="also-card">
+              <div className="lk-art">
+                <button type="button" onClick={() => openProduct(pc)} className="lk-open" aria-label={`${pc.name}, ${money(effectivePrice(pc))}${out ? ", sold out" : ""}`}>
+                  {img ? <img src={thumbUrlFor(img) || img} alt="" loading="lazy" decoding="async" onError={photoFallback(img)} style={out ? { opacity: 0.55 } : undefined} /> : <Shirt className="w-6 h-6 text-muted" />}
+                </button>
+                {pc.discount > 0 && !out && <span className="lk-role is-sale">−{pc.discount}%</span>}
+                {out && <span className="lk-role">Sold out</span>}
+                {quickAdd && !out && <QuickAddButton product={pc} onOpen={quickAdd} />}
+              </div>
+              <p className="lk-name is-two">{pc.name}</p>
+              <p className="lk-price font-num">
+                <span className={pc.discount > 0 ? "text-coral" : ""}>{money(effectivePrice(pc))}</span>
+                {pc.discount > 0 && <span className="text-muted line-through text-xs">{money(pc.price)}</span>}
+                {pc.colors.length > 1 && <span className="also-colours">{pc.colors.length} colours</span>}
+              </p>
+            </li>
+          );
+        })}
+        {seeAll && (
+          <li className="also-card is-all">
+            <button type="button" onClick={seeAll} className="also-more tap-scale">
+              <span className="also-more-ring"><ArrowRight className="w-5 h-5" aria-hidden="true" /></span>
+              <span>{seeAllLabel}</span>
+            </button>
+          </li>
+        )}
+      </ul>
     </section>
   );
 }
@@ -5035,7 +5196,7 @@ function SizeSheet({ product, color, onColor, size, onSize, qty, setQty, onAdd, 
   );
 }
 
-function ProductView({ product, products, addToCart, openProduct, liked, toggleLike, likes = [], onLike = NOOP }) {
+function ProductView({ product, products, addToCart, openProduct, liked, toggleLike, goCatalog = null }) {
   const site = useSiteSettings();
   const mine = mySizeFor(product, useMySizes());
   // no size is chosen for the shopper (unless there's only one): picking it
@@ -5050,6 +5211,16 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sizeNudge, setSizeNudge] = useState(0);
   const sizeRowRef = useRef(null);
+  // the box's own button: while it is on the screen, the floating bar at the bottom steps aside
+  const ctaRef = useRef(null);
+  const [ctaSeen, setCtaSeen] = useState(true);
+  useEffect(() => {
+    const el = ctaRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setCtaSeen(false); return undefined; }
+    const io = new IntersectionObserver(([e]) => setCtaSeen(e.isIntersecting), { rootMargin: "-72px 0px -8px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [product.id]);
   // a sold-out size tapped (the website): "Tell me when it's back" under the sizes
   const [want, setWant] = useState(null);
   useEffect(() => { setWant(null); }, [product.id, color]);
@@ -5084,11 +5255,14 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
   }, [product.id, color, size]);
 
   // what to wear it with (other families: jeans and shoes for a tee…), then more of the same kind
-  const look = useMemo(
-    () => completeTheLook(product, products, (id) => CATEGORIES.find((c) => c.id === id)?.label || "", (p) => !p.soldOut && productHasStock(p)),
-    [product, products]
+  const mySizes = useMySizes();
+  const canBuy = (p) => !p.soldOut && productHasStock(p);
+  const slots = useMemo(
+    () => lookSlots(product, products, (id) => CATEGORIES.find((c) => c.id === id)?.label || "", canBuy, (p) => { const m = mySizeFor(p, mySizes); return !!m && p.colors.some((c) => stockFor(p, c, m) > 0); }),
+    [product, products, mySizes] // eslint-disable-line
   );
-  const related = products.filter((p) => p.category === product.category && p.id !== product.id && !look.includes(p)).slice(0, 3);
+  const related = useMemo(() => moreLikeThis(product, products, canBuy), [product, products]); // eslint-disable-line
+  const catLabel = CATEGORIES.find((c) => c.id === product.category)?.label || "";
   const productUrl = `${SITE_URL}/product/${product.slug}`;
 
   /* The next and previous piece of the same category, in the shop's order (since 9 Nov 2026, the owner's choice):
@@ -5217,11 +5391,6 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
       <div className="grid md:grid-cols-2 gap-10">
         <div className="md:sticky md:top-24 self-start min-w-0">
           <ProductGallery product={product} liked={liked} onToggleLike={toggleLike} activeColor={color} onColor={pickColor} />
-          {/* Mobile: colours sit right under the photos so you can watch
-              the gallery switch as you tap. */}
-          <div className="mt-4 md:hidden">
-            <ColorPicker product={product} color={color} onPick={pickColor} />
-          </div>
         </div>
 
         <div>
@@ -5246,7 +5415,7 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
             <h1 className="font-display font-bold text-3xl mb-3">{product.name}</h1>
           </div>
 
-          <div className="flex items-center gap-3 mb-6">
+          <div className="flex items-center gap-3 mb-5">
             {product.discount > 0 ? (
               <>
                 <span className="font-num text-2xl text-coral">{money(effectivePrice(product))}</span>
@@ -5258,118 +5427,131 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
             )}
           </div>
           <RatingLine reviews={product.reviews} />
-          {!outOfStock && welcomeFits(welcomeNow(site), isOnSale(product)) && <WelcomeNote className="-mt-3 mb-6" />}
 
-          <PieceWords text={product.desc} className="mb-8" />
-
-          {/* On desktop the picker sits with the rest of the details.
-              On mobile it's rendered right under the gallery instead. */}
-          <div className="mb-6 hidden md:block">
-            <ColorPicker product={product} color={color} onPick={pickColor} />
-          </div>
-
-          <div className="mb-8" ref={sizeRowRef}>
-            <div className="flex items-center justify-between mb-2">
-              <p className="font-body text-sm font-medium">{size ? <>Size <span className="text-coral">{size}</span></> : outOfStock && !isNativeApp ? "Tap your size — we'll tell you when it's back" : "Pick your size"}</p>
-              <button onClick={openGuide} className="font-body text-xs hover:underline" style={{ color: "var(--coral-text)" }}>Size guide</button>
+          {/* Everything it takes to buy, in one place and in the order it is decided: the colour, the size, the
+              button — then what the shop promises. The words about the piece come after. */}
+          <section className="buy mb-6" aria-label="Choose and add to your bag" data-testid="buy-box">
+            <div className="buy-row">
+              <ColorPicker product={product} color={color} onPick={pickColor} />
             </div>
-            <MySizeHint product={product} color={color} size={size} mine={mine} onSize={pickSize} onColor={pickColor} className="mb-2.5" />
-            <div key={sizeNudge} className={`flex flex-wrap gap-2 p-0.5 ${sizeNudge ? "size-nudge" : ""}`} role="radiogroup" aria-label="Size">
-              {product.sizes.map((sz) => {
-                const left = stockFor(product, color, sz);
-                const inStock = left > 0;
-                const isMine = sz === mine;
-                return (
+
+            <div className="buy-row" ref={sizeRowRef}>
+              <div className="buy-head">
+                <p className="buy-label">
+                  {size ? <>Size <b className="font-num">{size}</b></> : outOfStock && !isNativeApp ? <b className="is-ask">Tap your size — we'll tell you when it's back</b> : <b className="is-ask">Pick your size</b>}
+                </p>
+                <button type="button" onClick={openGuide} className="buy-guide tap-scale"><Ruler className="w-3.5 h-3.5" aria-hidden="true" /> Size guide</button>
+              </div>
+              <MySizeHint product={product} color={color} size={size} mine={mine} onSize={pickSize} onColor={pickColor} className="mb-2.5" />
+              <div key={sizeNudge} className={`buy-sizes ${sizeNudge ? "size-nudge" : ""}`} role="radiogroup" aria-label="Size" data-no-swipe>
+                {product.sizes.map((sz) => {
+                  const left = stockFor(product, color, sz);
+                  const inStock = left > 0;
+                  const isMine = sz === mine;
+                  const on = size === sz && inStock;
+                  const low = product.tracked && inStock && left <= 2;
+                  const canAsk = !inStock && !isNativeApp;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={`Size ${sz}${isMine ? ", your size" : ""}${inStock ? (low ? (left === 1 ? ", last one" : `, ${left} left`) : "") : isNativeApp ? ", sold out" : ", sold out — tap to hear when it's back"}`}
+                      onClick={() => { if (inStock) { setWant(null); pickSize(sz); hapticLight(); } else if (canAsk) setWant(sz); }}
+                      disabled={!inStock && isNativeApp}
+                      data-testid={`size-${sz}`}
+                      className={`buy-size tap-scale ${on ? "is-on" : ""} ${inStock ? "" : "is-out"} ${!inStock && want === sz ? "is-want" : ""}`}
+                      title={inStock ? (isMine ? "Your size" : undefined) : "Sold out"}
+                    >
+                      {isMine && <span className="my-size-dot is-corner" aria-hidden="true" />}
+                      <span className="n font-num">{sz}</span>
+                      {low && <span className="left">{left === 1 ? "Last one" : `${left} left`}</span>}
+                      {canAsk && <Bell className="bell" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {!isNativeApp && !want && !outOfStock && product.sizes.some((sz) => stockFor(product, color, sz) <= 0) && (
+                <p className="buy-note"><Bell className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" /> Your size is gone? Tap it and we'll tell you when it's back.</p>
+              )}
+              {!isNativeApp && want && stockFor(product, color, want) <= 0 && (
+                <BackInStock product={product} colorKey={color} size={want} photo={getImagesForColor(product, color)[0]?.url} onClose={() => setWant(null)} />
+              )}
+            </div>
+
+            <div className="buy-row buy-cta" ref={ctaRef}>
+              {outOfStock ? (
+                isNativeApp ? (
                   <button
-                    key={sz}
-                    role="radio"
-                    aria-checked={size === sz && inStock}
-                    aria-label={`Size ${sz}${isMine ? ", your size" : ""}${inStock ? "" : isNativeApp ? ", sold out" : ", sold out — tap to hear when it's back"}`}
-                    onClick={() => { if (inStock) { setWant(null); pickSize(sz); } else if (!isNativeApp) setWant(sz); }}
-                    disabled={!inStock && isNativeApp}
-                    data-testid={`size-${sz}`}
-                    className="font-num text-sm px-4 py-2 rounded-full tap-scale transition-all relative"
-                    style={
-                      size === sz && inStock
-                        ? { background: "var(--fg)", color: "var(--bg)" }
-                        : {
-                            background: "var(--glass-bg)",
-                            border: "1px solid var(--glass-border)",
-                            opacity: inStock ? 1 : want === sz ? 0.85 : 0.4,
-                            textDecoration: inStock ? "none" : "line-through",
-                            cursor: inStock || !isNativeApp ? "pointer" : "not-allowed",
-                            boxShadow: !inStock && want === sz ? "0 0 0 2px var(--fg)" : undefined,
-                          }
-                    }
-                    title={inStock ? (isMine ? "Your size" : undefined) : "Out of stock"}
+                    onClick={handleNotifyRestock}
+                    disabled={notifyState === "loading" || notifyState === "done"}
+                    className="w-full rounded-full font-body font-medium py-3.5 flex items-center justify-center gap-2 tap-scale"
+                    style={{ background: notifyState === "done" ? "var(--teal)" : "var(--fg)", color: "var(--bg)", opacity: notifyState === "loading" ? 0.6 : 1 }}
                   >
-                    {isMine && <span className="my-size-dot is-corner" aria-hidden="true" />}
-                    {sz}
+                    {notifyState === "done" ? (
+                      <><Check className="w-5 h-5" /> We'll let you know</>
+                    ) : notifyState === "unavailable" ? (
+                      <>Turn on notifications to get notified</>
+                    ) : (
+                      <><Bell className="w-5 h-5" /> {notifyState === "loading" ? "One sec..." : "Notify me when back"}</>
+                    )}
                   </button>
-                );
-              })}
-            </div>
-            {size && product.tracked && available > 0 && available <= 3 && (
-              <p className="font-body text-xs text-coral mt-2">Only {available} left in this size</p>
-            )}
-            {!isNativeApp && want && stockFor(product, color, want) <= 0 && (
-              <BackInStock product={product} colorKey={color} size={want} photo={getImagesForColor(product, color)[0]?.url} onClose={() => setWant(null)} />
-            )}
-          </div>
-
-          <div className="hidden sm:flex items-center gap-4">
-            {outOfStock ? (
-              isNativeApp ? (
-                <button
-                  onClick={handleNotifyRestock}
-                  disabled={notifyState === "loading" || notifyState === "done"}
-                  className="w-full rounded-full font-body font-medium py-3 flex items-center justify-center gap-2 tap-scale"
-                  style={{ background: notifyState === "done" ? "var(--teal)" : "var(--fg)", color: "var(--bg)", opacity: notifyState === "loading" ? 0.6 : 1 }}
-                >
-                  {notifyState === "done" ? (
-                    <><Check className="w-5 h-5" /> We'll let you know</>
-                  ) : notifyState === "unavailable" ? (
-                    <>Turn on notifications to get notified</>
-                  ) : (
-                    <><Bell className="w-5 h-5" /> {notifyState === "loading" ? "One sec..." : "Notify me when back"}</>
-                  )}
+                ) : (
+                  <button onClick={askBack} className="w-full rounded-full font-body font-medium py-3.5 flex items-center justify-center gap-2 tap-scale" style={{ background: "var(--field-bg)", border: "1px solid var(--border)" }} data-testid="sold-out-ask">
+                    <Bell className="w-5 h-5" /> Sold out — tell me when it's back
+                  </button>
+                )
+              ) : !size ? (
+                <button onClick={nudgeSizes} className="buy-add is-wait w-full rounded-full font-body font-medium py-3.5 flex items-center justify-center gap-2 tap-scale" data-testid="buy-add">
+                  Pick a size to add · <span className="font-num">{money(effectivePrice(product))}</span>
+                </button>
+              ) : !canAdd ? (
+                <button disabled className="buy-add is-wait w-full rounded-full font-body font-medium py-3.5 flex items-center justify-center gap-2 cursor-not-allowed">
+                  This size is sold out
                 </button>
               ) : (
-                <button onClick={askBack} className="w-full rounded-full font-body font-medium py-3 flex items-center justify-center gap-2 tap-scale" style={{ background: "var(--glass-bg)", border: "1px solid var(--glass-border)" }} data-testid="sold-out-ask">
-                  <Bell className="w-5 h-5" /> Sold out — tell me when it's back
-                </button>
-              )
-            ) : !size ? (
-              <button onClick={nudgeSizes} className="w-full rounded-full font-body font-medium py-3 flex items-center justify-center gap-2 tap-scale" style={{ background: "var(--glass-bg)", border: "1px solid var(--glass-border)", color: "var(--fg)" }}>
-                Pick a size to add
-              </button>
-            ) : !canAdd ? (
-              <button disabled className="w-full rounded-full font-body font-medium py-3 flex items-center justify-center gap-2 cursor-not-allowed" style={{ background: "var(--glass-bg)", border: "1px solid var(--glass-border)", color: "var(--fg-muted)" }}>
-                This size is out of stock
-              </button>
-            ) : (
-              <>
-                <div className="glass flex items-center rounded-full">
-                  <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="p-3 tap-scale" aria-label="Decrease quantity">
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="font-num w-8 text-center">{qty}</span>
-                  <button onClick={() => setQty((q) => Math.min(available, q + 1))} disabled={qty >= available} className="p-3 tap-scale" aria-label="Increase quantity">
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
+                <>
+                  {available > 1 && (
+                    <div className="buy-qty flex items-center rounded-full flex-shrink-0">
+                      <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="p-3 tap-scale" aria-label="Decrease quantity">
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="font-num w-6 text-center" aria-live="polite">{qty}</span>
+                      <button onClick={() => setQty((q) => Math.min(available, q + 1))} disabled={qty >= available} className="p-3 tap-scale" aria-label="Increase quantity">
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <Magnetic strength={10} className="flex-1 min-w-0">
+                    <button onClick={handleAdd} className="buy-add glass-btn w-full rounded-full font-body font-medium py-3.5 tap-scale flex items-center justify-center gap-2" style={{ background: "var(--coral)", color: "#fff" }} data-testid="buy-add">
+                      {added ? (<><Check className="w-5 h-5" /> Added</>) : (<><ShoppingCart className="w-5 h-5" /> Add to bag · <span className="font-num">{money(effectivePrice(product) * qty)}</span></>)}
+                    </button>
+                  </Magnetic>
+                </>
+              )}
+            </div>
 
-                <Magnetic strength={10} className="flex-1">
-                  <button onClick={handleAdd} className="glass glass-btn w-full rounded-full font-body font-medium py-3 tap-scale flex items-center justify-center gap-2" style={{ background: "var(--coral)", color: "#fff" }}>
-                    {added ? (<><Check className="w-5 h-5" /> Added</>) : (<><ShoppingCart className="w-5 h-5" /> Add to cart</>)}
-                  </button>
-                </Magnetic>
-              </>
-            )}
-          </div>
+            <ul className="buy-trust">
+              {[
+                { icon: Truck, label: site.freeOver ? `Free delivery from ${money(site.freeOver)}` : saidaNote(site, money) ? `${money(site.deliveryFee)} delivery · ${saidaNote(site, money)}` : `${money(site.deliveryFee)} delivery, all Lebanon` },
+                { icon: ShieldCheck, label: "Pay cash at your door" },
+                site.exchangeDays > 0 ? { icon: RotateCcw, label: `Exchange within ${site.exchangeDays} days` } : { icon: MapPin, label: "Try it on in Saida" },
+              ].map(({ icon: Icon, label }) => (
+                <li key={label}>
+                  <Icon className="w-4 h-4 text-teal flex-shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {!outOfStock && welcomeFits(welcomeNow(site), isOnSale(product)) && <WelcomeNote className="mb-6" />}
+
+          <PieceWords text={product.desc} className="mb-6" />
 
           {/* Share row */}
-          <div className="flex items-center gap-2 mt-6">
+          <div className="flex items-center gap-2">
             <span className="font-body text-xs text-muted mr-1">Share:</span>
             <button onClick={shareWhatsApp} className="glass rounded-full p-2.5 tap-scale hover:opacity-80 transition-opacity" aria-label="Share on WhatsApp">
               <MessageCircle className="w-4 h-4" />
@@ -5384,35 +5566,15 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
               </button>
             )}
           </div>
-
-          <div className="mt-8 pt-6 border-t grid grid-cols-3 gap-3 text-center" style={{ borderColor: "var(--border)" }}>
-            {[
-              { icon: Truck, label: site.freeOver ? `Free delivery from ${money(site.freeOver)}` : saidaNote(site, money) ? `${money(site.deliveryFee)} delivery, all Lebanon · ${saidaNote(site, money)}` : `${money(site.deliveryFee)} delivery, all Lebanon` },
-              { icon: ShieldCheck, label: "Cash on delivery" },
-              site.exchangeDays > 0 ? { icon: RotateCcw, label: `Exchange within ${site.exchangeDays} days` } : { icon: MapPin, label: "Try it on in Saida" },
-            ].map(({ icon: Icon, label }) => (
-              <div key={label} className="flex flex-col items-center gap-1">
-                <Icon className="w-5 h-5 text-teal" />
-                <span className="font-body text-[11px] text-muted">{label}</span>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
 
       <ProductReviews product={product} apiBase={apiBase} />
 
-      {look.length > 0 && <Reveal><CompleteTheLook product={product} color={color} look={look} openProduct={openProduct} /></Reveal>}
+      {slots.length > 0 && <Reveal><CompleteTheLook product={product} color={color} slots={slots} openProduct={openProduct} /></Reveal>}
 
       {related.length > 0 && (
-        <div className="mt-16">
-          <h2 className="font-display font-bold text-xl mb-5">You might also like</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
-            {related.map((p) => (
-              <ProductCard key={p.id} product={p} onOpen={openProduct} liked={likes.includes(p.id)} onToggleLike={onLike} />
-            ))}
-          </div>
-        </div>
+        <Reveal><AlsoRail title="You might also like" pieces={related} openProduct={openProduct} seeAll={goCatalog && catLabel ? () => goCatalog(product.category) : null} seeAllLabel={`All ${catLabel.toLowerCase()}`} /></Reveal>
       )}
 
       {/* Centering (translateX) is a static inline style, independent of the
@@ -5423,7 +5585,8 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
           transform and got pushed half off-screen, hiding Add to cart
           entirely. This is what happened on the Samsung Internet browser. */}
       <div
-        className="fixed left-1/2 z-30 sm:hidden"
+        className={`buy-dock fixed left-1/2 z-30 sm:hidden ${ctaSeen ? "is-away" : ""}`}
+        aria-hidden={ctaSeen}
         style={{
           transform: "translateX(-50%)",
           width: "calc(100% - 24px)",
@@ -5451,9 +5614,9 @@ function ProductView({ product, products, addToCart, openProduct, liked, toggleL
               <Bell className="w-4 h-4" /> Tell me
             </button>
           ) : (
-            <button onClick={openSheet} className="pick-open glass-btn rounded-full font-body font-medium px-5 py-2.5 tap-scale flex items-center gap-2 flex-shrink-0" style={{ background: "var(--coral)", color: "#fff" }}>
+            <button onClick={canAdd ? handleAdd : openSheet} tabIndex={ctaSeen ? -1 : 0} className="pick-open glass-btn rounded-full font-body font-medium px-5 py-2.5 tap-scale flex items-center gap-2 flex-shrink-0" style={{ background: "var(--coral)", color: "#fff" }} data-testid="dock-add">
               {added ? <Check className="w-4 h-4" /> : <ShoppingCart className="w-4 h-4" />}
-              {added ? "Added" : size ? "Add to cart" : "Choose size"}
+              {added ? "Added" : canAdd ? "Add to bag" : "Choose size"}
             </button>
           )}
         </div>

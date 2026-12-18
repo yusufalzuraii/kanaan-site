@@ -58,6 +58,7 @@ import { AppHome } from "./home/AppHomes.jsx";
 // the logo, as small files with their version in their names (cached for good): the PNGs were 114 KB and 163 KB,
 // and the header logo was the last thing a phone drew on most pages
 import LOGO_COMPACT from "./assets/logo-compact.webp";
+import FestiveLogo, { festiveNow, FESTIVE_CSS } from "./components/FestiveLogo.jsx";
 import LOGO_FULL from "./assets/logo-full.webp";
 /* false brings back the previous homepage (HomeView) in one line */
 const HOME_3D = true;
@@ -773,7 +774,7 @@ function AnimatedSplash({ onDone }) {
   );
 }
 
-function LogoMark({ variant = "compact", className = "" }) {
+function LogoMark({ variant = "compact", className = "", festive = false }) {
   const [ok, setOk] = useState(true);
   const src = variant === "full" ? LOGO_FULL : LOGO_COMPACT;
 
@@ -785,7 +786,7 @@ function LogoMark({ variant = "compact", className = "" }) {
     );
   }
 
-  return (
+  const img = (
     <img
       src={src}
       alt={STORE_NAME}
@@ -798,6 +799,9 @@ function LogoMark({ variant = "compact", className = "" }) {
       onError={() => setOk(false)}
     />
   );
+  // the header's logo wears the season (10 Dec → 2 Jan), by itself
+  const season = variant === "compact" && festive ? festiveNow() : null;
+  return season ? <FestiveLogo mode={season}>{img}</FestiveLogo> : img;
 }
 
 /* ============================================================
@@ -3304,6 +3308,7 @@ function GlobalStyles() {
       :root { --header-h: calc(76px + var(--announce-h, 0px)); }
       @media (min-width: 640px) { :root { --header-h: calc(84px + var(--announce-h, 0px)); } }
       ${SITE_BITS_CSS}
+      ${FESTIVE_CSS}
       ${APP_PROMO_CSS}
       ${PHOTO_VIEWER_CSS}
       ${REVIEWS_CSS}
@@ -3735,7 +3740,7 @@ function Header({ cartCount, likesCount = 0, onHome, onCart, onSearch, onSale, o
             logo never runs into the day/night switch */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5">
           <button onClick={onHome} className="flex items-center tap-scale shrink-0" aria-label={STORE_NAME}>
-            <LogoMark variant="compact" className="h-5 min-[400px]:h-6 sm:h-8 w-auto" />
+            <LogoMark variant="compact" className="h-5 min-[400px]:h-6 sm:h-8 w-auto" festive />
           </button>
 
           <nav className="hidden lg:flex items-center gap-5 font-body text-sm">
